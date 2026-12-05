@@ -1,0 +1,7 @@
+uploads/
+*.log
+configs/configs.php
+ml_service/models/
+ml_service/venv/
+__pycache__/
+.ipynb_checkpoints/
