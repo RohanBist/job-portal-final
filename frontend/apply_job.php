@@ -158,13 +158,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'applied_at' => date('Y-m-d H:i:s')
             ];
             
-            try {
+                        try {
                 $insert = $db->insert('applications', $data);
+
                 if ($insert) {
+
+                    // ---------- NEW: resume classification ----------
+                    // Runs AFTER the application is saved. Any failure here is
+                    // swallowed, so the application itself always succeeds.
+                    $prediction = null;
+                    $confidencePct = null;
+
+                    try {
+                        $prediction = ResumeClassifier::predict(
+                            CV_UPLOAD_DIR . $cvFilename,
+                            $cvFilename
+                        );
+
+                        if ($prediction !== null) {
+                            // Flask returns 0..1, the database stores a percentage
+                            $confidencePct = round($prediction['confidence'] * 100, 2);
+
+                            // Full audit record
+                            $db->insert('prediction_log', [
+                                'application_id'      => $insert,
+                                'user_id'             => $userId,
+                                'cv_filename'         => $cvFilename,
+                                'predicted_category'  => $prediction['category'],
+                                'confidence_score'    => $confidencePct,
+                                'model_name'          => $prediction['model_name'],
+                                'inference_ms'        => $prediction['inference_ms'],
+                                'confirmation_status' => 'Pending',
+                            ]);
+
+                            // Quick-access copy for the employer's applicant list
+                            $db->update(
+                                'applications',
+                                [
+                                    'predicted_category' => $prediction['category'],
+                                    'confidence_score'   => $confidencePct,
+                                ],
+                                'id = ?',
+                                [$insert]
+                            );
+                        }
+                    } catch (Throwable $e) {
+                        error_log('Prediction step failed: ' . $e->getMessage());
+                        $prediction = null;
+                    }
+
+                    // Suggestion text for the success screen (empty if no prediction)
+                    $suggestionHtml = '';
+                    if ($prediction !== null) {
+                        $suggestionHtml =
+                            '<p class="mb-1"><strong>Suggested category:</strong> '
+                            . htmlspecialchars($prediction['category'])
+                            . ' (' . number_format($confidencePct, 1) . '% confidence)</p>'
+                            . '<p class="small text-muted">This is only an automatic suggestion '
+                            . 'and does not affect your application.</p>';
+                    }
+                    // ---------- END NEW ----------
+
                     echo '<div class="container py-5">
                             <div class="alert alert-success">
                                 <h4 class="alert-heading">Application Submitted Successfully!</h4>
-                                <p>Your application has been received. The employer will review your profile and get back to you soon.</p>
+                                <p>Your application has been received. The employer will review your profile and get back to you soon.</p>'
+                                . $suggestionHtml . '
                                 <hr>
                                 <div class="d-flex gap-2 flex-wrap">
                                     <a href="main.php?page=jobs" class="btn btn-outline-success">Browse More Jobs</a>
