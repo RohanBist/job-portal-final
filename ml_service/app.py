@@ -1,19 +1,112 @@
-from flask import Flask, request
+import io
+import json
+import time
+from pathlib import Path
+
+import joblib
+from flask import Flask, jsonify, request
+
+from preprocess import clean_text
+
+BASE = Path(__file__).parent
+MODEL_DIR = BASE / "models"
+
+vectorizer = joblib.load(MODEL_DIR / "tfidf_vectorizer.joblib")
+classifier = joblib.load(MODEL_DIR / "classifier.joblib")
+with open(MODEL_DIR / "model_info.json") as f:
+    MODEL_INFO = json.load(f)
+MODEL_NAME = MODEL_INFO["model_name"]
+
+ALLOWED_EXTENSIONS = {"pdf", "docx"}
+MIN_WORDS = 20  # fewer cleaned words than this = no usable text
+# Match-level cutoffs, chosen from confidence_analysis.py on held-out data.
+# Re-run that script and update these if the model is ever retrained.
+HIGH_MARGIN = 0.30
+MEDIUM_MARGIN = 0.10
+
+
+def match_level(margin: float) -> str:
+    if margin >= HIGH_MARGIN:
+        return "High"
+    if margin >= MEDIUM_MARGIN:
+        return "Medium"
+    return "Low"
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 3 * 1024 * 1024  # PHP already limits CVs to 2 MB
+
+
+def extract_pdf(data: bytes) -> str:
+    import pdfplumber
+    pages = []
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        for page in pdf.pages:
+            pages.append(page.extract_text() or "")
+    return "\n".join(pages)
+
+
+def extract_docx(data: bytes) -> str:
+    import docx
+    document = docx.Document(io.BytesIO(data))
+    parts = [p.text for p in document.paragraphs]
+    for table in document.tables:  # many CV templates use tables
+        for row in table.rows:
+            for cell in row.cells:
+                parts.append(cell.text)
+    return "\n".join(parts)
+
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return jsonify(status="ok", model_name=MODEL_NAME)
+
 
 @app.post("/predict")
 def predict():
-    f = request.files.get("resume")
-    if f is None:
-        return {"error": "No file received"}, 400
-    ext = f.filename.rsplit(".", 1)[-1].lower()
-    if ext not in ("pdf", "docx"):
-        return {"error": "Unsupported file type"}, 400
-    # FAKE OUTPUT, ONLY FOR TESTING THE PHP CONNECTION
-    return {"category": "STUB", "confidence": 0.5,
-            "model_name": "stub", "inference_ms": 1}
+    file = request.files.get("resume")
+    if file is None or not file.filename:
+        return jsonify(error="No file received"), 400
+
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in ALLOWED_EXTENSIONS:
+        return jsonify(error="Unsupported file type"), 400
+
+    data = file.read()
+    if not data:
+        return jsonify(error="Empty file"), 400
+
+    start = time.perf_counter()
+
+    try:
+        raw_text = extract_pdf(data) if ext == "pdf" else extract_docx(data)
+    except Exception:
+        return jsonify(error="Could not read the file"), 400
+
+    cleaned = clean_text(raw_text)
+    if len(cleaned.split()) < MIN_WORDS:
+        return jsonify(error="No text could be extracted"), 400
+
+    features = vectorizer.transform([cleaned])
+    probabilities = classifier.predict_proba(features)[0]
+    classes = classifier.classes_
+
+    top_idx = probabilities.argsort()[::-1][:3]
+    top = [{"category": str(classes[i]),
+            "confidence": round(float(probabilities[i]), 4)} for i in top_idx]
+    margin = float(probabilities[top_idx[0]] - probabilities[top_idx[1]])
+
+    elapsed_ms = int((time.perf_counter() - start) * 1000)
+
+    return jsonify(
+        category=top[0]["category"],
+        confidence=top[0]["confidence"],
+        margin=round(margin, 4),
+        match_level=match_level(margin),
+        model_name=MODEL_NAME,
+        inference_ms=elapsed_ms,
+        top_predictions=top,
+    )
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=5000)

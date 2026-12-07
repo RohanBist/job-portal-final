@@ -101,11 +101,36 @@ class ResumeClassifier
             }
 
             // 11. Return prediction information
+            $top = [];
+            if (isset($data['top_predictions']) && is_array($data['top_predictions'])) {
+                foreach (array_slice($data['top_predictions'], 0, 3) as $item) {
+                    if (
+                        is_array($item) &&
+                        isset($item['category'], $item['confidence']) &&
+                        is_string($item['category']) &&
+                        is_numeric($item['confidence'])
+                    ) {
+                        $top[] = [
+                            'category'   => $item['category'],
+                            'confidence' => (float) $item['confidence'],
+                        ];
+                    }
+                }
+            }
+
+            $level = $data['match_level'] ?? 'Low';
+            if (!in_array($level, ['High', 'Medium', 'Low'], true)) {
+                $level = 'Low';   // unknown value = treat as the most cautious level
+            }
+
             return [
-                'category'     => $data['category'],
-                'confidence'   => (float) $data['confidence'],   // 0 to 1; convert to % when saving
-                'model_name'   => $data['model_name'] ?? 'Unknown',
-                'inference_ms' => $data['inference_ms'] ?? null,
+                'category'        => $data['category'],
+                'confidence'      => (float) $data['confidence'],   // 0 to 1 (raw model score)
+                'match_level'     => $level,
+                'margin'          => isset($data['margin']) ? (float) $data['margin'] : null,
+                'top_predictions' => $top,
+                'model_name'      => (string) ($data['model_name'] ?? 'Unknown'),
+                'inference_ms'    => $data['inference_ms'] ?? null,
             ];
 
         } catch (Throwable $e) {

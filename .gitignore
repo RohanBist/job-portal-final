@@ -5,3 +5,4 @@ ml_service/models/
 ml_service/venv/
 __pycache__/
 .ipynb_checkpoints/
+ml_service/data/

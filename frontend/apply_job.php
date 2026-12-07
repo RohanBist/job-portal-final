@@ -1,7 +1,7 @@
 <?php
 //if (session_status() === PHP_SESSION_NONE) session_start();
 require_once $root . 'configs/configs.php';
-require_once $root . 'autoload.php';
+require_once $root . 'helpers/resume_categories.php';
 
 $db = Database::instantiate();
 
@@ -163,11 +163,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if ($insert) {
 
-                    // ---------- NEW: resume classification ----------
+                                        // ---------- resume classification ----------
                     // Runs AFTER the application is saved. Any failure here is
                     // swallowed, so the application itself always succeeds.
                     $prediction = null;
-                    $confidencePct = null;
 
                     try {
                         $prediction = ResumeClassifier::predict(
@@ -176,8 +175,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         );
 
                         if ($prediction !== null) {
-                            // Flask returns 0..1, the database stores a percentage
                             $confidencePct = round($prediction['confidence'] * 100, 2);
+                            $topJson = json_encode($prediction['top_predictions']);
 
                             // Full audit record
                             $db->insert('prediction_log', [
@@ -186,6 +185,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 'cv_filename'         => $cvFilename,
                                 'predicted_category'  => $prediction['category'],
                                 'confidence_score'    => $confidencePct,
+                                'match_level'         => $prediction['match_level'],
+                                'top_predictions'     => $topJson,
                                 'model_name'          => $prediction['model_name'],
                                 'inference_ms'        => $prediction['inference_ms'],
                                 'confirmation_status' => 'Pending',
@@ -197,6 +198,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 [
                                     'predicted_category' => $prediction['category'],
                                     'confidence_score'   => $confidencePct,
+                                    'match_level'        => $prediction['match_level'],
+                                    'top_predictions'    => $topJson,
                                 ],
                                 'id = ?',
                                 [$insert]
@@ -207,17 +210,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $prediction = null;
                     }
 
-                    // Suggestion text for the success screen (empty if no prediction)
+                    // Seekers see only the category name, and only when the match
+                    // level is High or Medium. Employers get the full detail.
                     $suggestionHtml = '';
-                    if ($prediction !== null) {
+                    if ($prediction !== null && $prediction['match_level'] !== 'Low') {
+                                                $prettyCategory = pretty_category($prediction['category']);
                         $suggestionHtml =
                             '<p class="mb-1"><strong>Suggested category:</strong> '
-                            . htmlspecialchars($prediction['category'])
-                            . ' (' . number_format($confidencePct, 1) . '% confidence)</p>'
+                            . htmlspecialchars($prettyCategory) . '</p>'
                             . '<p class="small text-muted">This is only an automatic suggestion '
                             . 'and does not affect your application.</p>';
                     }
-                    // ---------- END NEW ----------
+                    // ---------- END classification ----------
 
                     echo '<div class="container py-5">
                             <div class="alert alert-success">
