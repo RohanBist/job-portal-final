@@ -1,5 +1,7 @@
 <?php
 ob_start();
+require_once ROOT . 'helpers/job_rules.php';
+auto_close_jobs();
 //session_start(); // Make sure session is started before HTML
 
 // Load notification helper if user is logged in
@@ -293,6 +295,7 @@ if (isset($_SESSION['user'])) {
             <!-- Not logged in -->
             <li class="nav-item"><a href="main.php?page=home" class="nav-link active">Home</a></li>
             <li class="nav-item"><a class="nav-link" href="main.php?page=jobs">Browse Jobs</a></li>
+            <li class="nav-item"><a class="nav-link" href="main.php?page=companies">Companies</a></li>
             <li class="nav-item"><a class="nav-link" href="#categories">Categories</a></li>
             <li class="nav-item"><a class="nav-link" href="#how-it-works">How It Works</a></li>
             <li class="nav-item ms-lg-2">
@@ -303,6 +306,7 @@ if (isset($_SESSION['user'])) {
             <!-- Employer logged in -->
             <li class="nav-item"><a href="main.php?page=employer-dashboard" class="nav-link">Dashboard</a></li>
             <li class="nav-item"><a href="main.php?page=post_job" class="nav-link">Post Job</a></li>
+            <li class="nav-item"><a href="main.php?page=edit-company" class="nav-link">Company Profile</a></li>
             
             
 
@@ -328,6 +332,7 @@ if (isset($_SESSION['user'])) {
             <!-- Job seeker logged in -->
             <li class="nav-item"><a href="main.php?page=home" class="nav-link">Home</a></li>
             <li class="nav-item"><a class="nav-link" href="main.php?page=jobs">Browse Jobs</a></li>
+            <li class="nav-item"><a class="nav-link" href="main.php?page=companies">Companies</a></li>
             <li class="nav-item"><a class="nav-link" href="#categories">Categories</a></li>
             <li class="nav-item"><a class="nav-link" href="#how-it-works">How It Works</a></li>
             

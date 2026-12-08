@@ -6,8 +6,8 @@ ini_set('display_errors', 1);
 ob_start();
 //if (session_status() === PHP_SESSION_NONE) session_start();
 
-require_once "../configs/configs.php";
-require_once "../autoload.php";
+require_once $root . 'configs/configs.php';
+require_once $root . 'autoload.php';
 
 if (!isset($_SESSION['user']) || $_SESSION['user']['user_type'] !== 'employer') {
     ob_end_flush();

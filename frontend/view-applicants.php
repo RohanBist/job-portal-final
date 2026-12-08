@@ -3,6 +3,7 @@
 require_once $root . 'configs/configs.php';
 require_once $root . 'autoload.php';
 require_once $root . 'helpers/resume_categories.php';
+require_once $root . 'helpers/job_match.php';
 
 // Only employers allowed
 if (!isset($_SESSION['user']) || $_SESSION['user']['user_type'] !== 'employer') {
@@ -55,6 +56,7 @@ $statusBadge = ['Approved' => 'success', 'Declined' => 'danger', 'Interview Sche
 <div class="container py-5">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h3>Applicants for: <?= htmlspecialchars($job->title) ?></h3>
+        <p class="text-muted">Vacancies: <?= (int)$job->vacancies ?> | Filled: <?= job_filled_count($db, $job->id) ?></p>
         <a href="main.php?page=employer-dashboard" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left"></i> Back to Dashboard
         </a>
@@ -152,6 +154,16 @@ $statusBadge = ['Approved' => 'success', 'Declined' => 'danger', 'Interview Sche
                                     <div>
                                         <strong><?= htmlspecialchars(pretty_category($app->predicted_category)) ?></strong>
                                         <span class="badge bg-<?= $levelBadge[$level] ?>"><?= $level ?> match</span>
+                                        <?php
+$flag = $app->job_match ?? null;
+if ($confirmed) {
+    // The employer reviewed the category, so judge the match on their choice
+    $flag = compute_job_match($db, $confirmed, 'High', $job->category_id);
+}
+?>
+<?php if ($flag): ?>
+    <div class="mt-1"><?= job_match_badge($flag) ?></div>
+<?php endif; ?>
                                     </div>
 
                                     <?php if ($confirmed): ?>

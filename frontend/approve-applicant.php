@@ -35,6 +35,8 @@ if (!$job || $job->employer_id != $_SESSION['user']['id']) {
 
 // Update application status
 $db->update("applications", ["status" => "Approved"], "id = ?", [$application_id]);
+require_once $root . 'helpers/job_rules.php';
+auto_close_jobs($db);
 // Send notification to job seeker
 require_once $root . 'helpers/notification_helper.php';
 $jobTitle = htmlspecialchars($job->title);

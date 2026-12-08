@@ -33,17 +33,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['id'], $_POST['status'
         $db = Database::instantiate();
         
         // Validate that the job belongs to this employer
+        
         $job = $db->select('jobs', '*', 'id = ? AND employer_id = ?', [$_POST['id'], $_SESSION['user']['id']]);
+        
         
         if (!$job || empty($job)) {
             echo json_encode(['success' => false, 'error' => 'Job not found or you dont have permission']);
             exit();
         }
+        require_once $root . 'helpers/job_rules.php';
+if (!in_array($_POST['status'], ['Open', 'Closed', 'Draft'], true)) {
+    echo json_encode(['success' => false, 'error' => 'Invalid status']);
+    exit();
+}
+if ($_POST['status'] === 'Open') {
+    list($ok, $why) = job_can_reopen($db, $job[0]);
+    if (!$ok) {
+        echo json_encode(['success' => false, 'error' => $why]);
+        exit();
+    }
+}
         
         // Update the job status
         $result = $db->update(
             'jobs',
-            ['status' => $_POST['status']],
+            ['status' => $_POST['status'], 'close_reason' => null],
             'id = ? AND employer_id = ?',
             [$_POST['id'], $_SESSION['user']['id']]
         );

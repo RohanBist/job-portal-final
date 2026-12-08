@@ -1,8 +1,20 @@
-uploads/
-*.log
-configs/configs.php
-ml_service/models/
+# ---- Python / ML service ----
 ml_service/venv/
-__pycache__/
-.ipynb_checkpoints/
+ml_service/__pycache__/
+*.pyc
+# Training data (large, from Kaggle) - download separately
 ml_service/data/
+# Trained model files - uncomment if they are large (over ~50 MB) and share them another way
+ml_service/models/*.joblib
+
+# ---- Uploaded CVs contain personal data: never commit them ----
+uploads/cvs/*
+!uploads/cvs/.gitkeep
+
+# ---- Logs and local files ----
+*.log
+frontend/debug.log
+.env
+.vscode/
+.idea/
+Thumbs.db

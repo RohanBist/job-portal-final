@@ -37,6 +37,8 @@ if (!$job) {
         $salary      = trim($_POST['salary'] ?? '');
         $type        = trim($_POST['type'] ?? '');
         $category_id = trim($_POST['category_id'] ?? '');
+        $deadline    = trim($_POST['deadline'] ?? '');
+        $vacancies   = trim($_POST['vacancies'] ?? '1');
 
         // Validate required fields
         if (!$title || !$description || !$category_id) {
@@ -49,6 +51,10 @@ if (!$job) {
                         Salary must be a valid number.
                         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                     </div>';
+        } elseif ($deadline !== '' && (!($dt = DateTime::createFromFormat('Y-m-d', $deadline)) || $dt->format('Y-m-d') !== $deadline || ($deadline !== ($job->deadline ?? '') && $deadline < job_today()))) {
+            $msg = '<div class="alert alert-danger">Deadline must be a valid date, today or later.</div>';
+        } elseif (!ctype_digit($vacancies) || (int)$vacancies < 1 || (int)$vacancies > 1000) {
+            $msg = '<div class="alert alert-danger">Vacancies must be a whole number between 1 and 1000.</div>';
         } else {
             $data = [
                 'title'       => $title,
@@ -57,10 +63,13 @@ if (!$job) {
                 'salary'      => $salary ? number_format((float)$salary, 0, '.', '') : null,
                 'type'        => $type,
                 'category_id' => (int)$category_id,
+                'deadline'    => $deadline !== '' ? $deadline : null,
+                'vacancies'   => (int) $vacancies,
             ];
 
             $update = $db->update('jobs', $data, 'id = ? AND employer_id = ?', [$jobId, $_SESSION['user']['id']]);
             if ($update) {
+                reopen_job_if_possible($db, $jobId);
                 $msg = '<div class="alert alert-success alert-dismissible fade show" role="alert">
                             ✅ Job updated successfully.
                             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -119,6 +128,19 @@ if (!$job) {
                     <input type="number" name="salary" class="form-control" min="0" step="1" 
                         value="<?= htmlspecialchars($_POST['salary'] ?? $job->salary ?? '') ?>">
                 </div>
+            </div>
+        </div>
+
+        <div class="row mb-3">
+            <div class="col-md-6 mb-3 mb-md-0">
+                <label class="form-label">Application Deadline (Optional)</label>
+                <input type="date" name="deadline" class="form-control"
+                       value="<?= htmlspecialchars($_POST['deadline'] ?? $job->deadline ?? '') ?>">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Number of Vacancies</label>
+                <input type="number" name="vacancies" class="form-control" min="1" max="1000"
+                       value="<?= htmlspecialchars($_POST['vacancies'] ?? $job->vacancies ?? 1) ?>">
             </div>
         </div>
 

@@ -1,5 +1,7 @@
 <?php
 ob_start();
+require_once ROOT . 'helpers/job_rules.php';
+auto_close_jobs();
 //session_start(); // Ensure session is started
 if (!isset($_SESSION['user']) || $_SESSION['user']['user_type'] !== 'employer') {
     header("Location: main.php?page=login");
@@ -97,6 +99,8 @@ var basePath = '<?= $root ?>';
         <ul class="navbar-nav ms-auto align-items-lg-center">
           <li class="nav-item"><a href="main.php?page=employer-dashboard" class="nav-link">Dashboard</a></li>
           <li class="nav-item"><a href="main.php?page=post_job" class="nav-link">Post Job</a></li>
+          
+<li class="nav-item"><a href="main.php?page=edit-company" class="nav-link">Company Profile</a></li>
         
 
           <!-- Profile dropdown -->

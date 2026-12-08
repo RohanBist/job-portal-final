@@ -92,7 +92,7 @@ $categories = $db->select('job_categories', '*', '', [], 'ORDER BY name ASC');
                         <span class="badge bg-primary mb-3"><?= htmlspecialchars($categoryName) ?></span>
                         <!-- Status Badge -->
 <span class="badge bg-<?= $j->status === 'Open' ? 'success' : ($j->status === 'Closed' ? 'danger' : 'secondary') ?> ms-2">
-    <?= htmlspecialchars($j->status) ?>
+    <?= htmlspecialchars(job_status_text($j)) ?>
 </span>
                         <div class="d-flex flex-wrap align-items-center mb-2 text-muted">
                             <!-- Posted by with person icon -->
@@ -108,7 +108,10 @@ $categories = $db->select('job_categories', '*', '', [], 'ORDER BY name ASC');
                                 <span><i class="bi bi-clock me-1"></i><?= htmlspecialchars($j->type) ?></span>
                             <?php endif; ?>
                         </div>
-                        
+                        <!--job closing-->
+                        <?php if (!empty($j->deadline)): ?>
+    <span class="me-3"><i class="bi bi-hourglass-split me-1"></i>Apply by <?= date('M j, Y', strtotime($j->deadline)) ?></span>
+<?php endif; ?>
                         <!-- Job Description Preview -->
                         <p class="card-text text-muted mb-3 job-description">
                             <?= nl2br(htmlspecialchars(substr($j->description, 0, 200))) ?>...

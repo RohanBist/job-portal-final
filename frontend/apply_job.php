@@ -2,6 +2,7 @@
 //if (session_status() === PHP_SESSION_NONE) session_start();
 require_once $root . 'configs/configs.php';
 require_once $root . 'helpers/resume_categories.php';
+require_once $root . 'helpers/job_match.php';
 
 $db = Database::instantiate();
 
@@ -145,8 +146,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // If no errors, proceed with application
     if (!$error) {
         // ✅ DOUBLE-CHECK JOB IS STILL OPEN BEFORE APPLYING (prevent race condition)
-        $jobCheck = $db->select('jobs', 'status', 'id = ?', [$jobId]);
-        if ($jobCheck && $jobCheck[0]->status !== 'Open') {
+        $jobCheck = $db->select('jobs', 'status, deadline', 'id = ?', [$jobId]);
+if ($jobCheck && !job_accepts_applications($jobCheck[0])) {
             $error = 'This job is no longer accepting applications.';
         } else {
             $data = [
@@ -175,36 +176,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         );
 
                         if ($prediction !== null) {
-                            $confidencePct = round($prediction['confidence'] * 100, 2);
-                            $topJson = json_encode($prediction['top_predictions']);
+    $confidencePct = round($prediction['confidence'] * 100, 2);
+    $topJson = json_encode($prediction['top_predictions']);
 
-                            // Full audit record
-                            $db->insert('prediction_log', [
-                                'application_id'      => $insert,
-                                'user_id'             => $userId,
-                                'cv_filename'         => $cvFilename,
-                                'predicted_category'  => $prediction['category'],
-                                'confidence_score'    => $confidencePct,
-                                'match_level'         => $prediction['match_level'],
-                                'top_predictions'     => $topJson,
-                                'model_name'          => $prediction['model_name'],
-                                'inference_ms'        => $prediction['inference_ms'],
-                                'confirmation_status' => 'Pending',
-                            ]);
+    // NEW: category match flag
+    $jobMatch = compute_job_match($db, $prediction['category'], $prediction['match_level'], $job->category_id);
 
-                            // Quick-access copy for the employer's applicant list
-                            $db->update(
-                                'applications',
-                                [
-                                    'predicted_category' => $prediction['category'],
-                                    'confidence_score'   => $confidencePct,
-                                    'match_level'        => $prediction['match_level'],
-                                    'top_predictions'    => $topJson,
-                                ],
-                                'id = ?',
-                                [$insert]
-                            );
-                        }
+    // Full audit record
+    $db->insert('prediction_log', [
+        'application_id'      => $insert,
+        'user_id'             => $userId,
+        'cv_filename'         => $cvFilename,
+        'predicted_category'  => $prediction['category'],
+        'confidence_score'    => $confidencePct,
+        'match_level'         => $prediction['match_level'],
+        'job_match'           => $jobMatch,              // NEW
+        'top_predictions'     => $topJson,
+        'model_name'          => $prediction['model_name'],
+        'inference_ms'        => $prediction['inference_ms'],
+        'confirmation_status' => 'Pending',
+    ]);
+
+    // Quick-access copy for the employer's applicant list
+    $db->update(
+        'applications',
+        [
+            'predicted_category' => $prediction['category'],
+            'confidence_score'   => $confidencePct,
+            'match_level'        => $prediction['match_level'],
+            'job_match'          => $jobMatch,           // NEW
+            'top_predictions'    => $topJson,
+        ],
+        'id = ?',
+        [$insert]
+    );
+}
                     } catch (Throwable $e) {
                         error_log('Prediction step failed: ' . $e->getMessage());
                         $prediction = null;

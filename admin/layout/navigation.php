@@ -48,6 +48,15 @@
             <i class="fas fa-calendar-check me-1"></i> Interviews
           </a>
         </li>
+        <li class="nav-item dropdown">
+  <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
+    <i class="fas fa-robot me-1"></i> AI / ML
+  </a>
+  <ul class="dropdown-menu">
+    <li><a class="dropdown-item" href="prediction_log.php">Prediction Log</a></li>
+    <li><a class="dropdown-item" href="ml_stats.php">Usage Statistics</a></li>
+  </ul>
+</li>
       </ul>
 
       <!-- Logout -->

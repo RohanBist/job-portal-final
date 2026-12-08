@@ -32,7 +32,7 @@ $categoryName = $categoryResult ? $categoryResult[0]->name : 'Uncategorized';
             <div class="d-flex justify-content-between align-items-start mb-3">
                 <h2><?= htmlspecialchars($job->title) ?></h2>
                 <span class="badge bg-<?= $job->status === 'Open' ? 'success' : ($job->status === 'Closed' ? 'danger' : 'secondary') ?> fs-6">
-                    <?= htmlspecialchars($job->status) ?>
+                    <?= htmlspecialchars(job_status_text($job))?>
                 </span>
             </div>
 

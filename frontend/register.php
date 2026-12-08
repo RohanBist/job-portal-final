@@ -16,6 +16,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $password  = trim($_POST['password'] ?? '');
     $cpassword = trim($_POST['cpassword'] ?? '');
     $role      = $_POST['user_type'] ?? '';
+    $posterType  = $_POST['poster_type'] ?? 'company';
+$companyName = trim($_POST['company_name'] ?? '');
 
     // Validate inputs
     if (!$username || !$email || !$password || !$cpassword || !$role) {
@@ -28,7 +30,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $msg = '<div class="alert alert-danger">Please enter a valid email address.</div>';
     } elseif (!preg_match('/@gmail\.com$/', $email)) {
         $msg = '<div class="alert alert-danger">Only Gmail addresses are allowed.</div>';
-    } else {
+    }elseif ($role === 'employer' && !in_array($posterType, ['company', 'individual'], true)) {
+    $msg = '<div class="alert alert-danger">Please choose how you will post jobs.</div>';
+} elseif (mb_strlen($companyName) > 100) {
+    $msg = '<div class="alert alert-danger">Company name must be 100 characters or fewer.</div>';
+}
+    else {
         $db = Database::instantiate();
         $existing = $db->select('users', '*', 'email = ?', [$email]);
 
@@ -46,6 +53,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $insertId = $db->insert('users', $data);
             if ($insertId) {
                 $showSuccessPopup = true;
+                if ($role === 'employer') {
+                    $db->insert('companies', [
+                        'user_id'      => $insertId,
+                        'company_name' => ($posterType === 'company' && $companyName !== '') ? $companyName : $username,
+                        'poster_type'  => $posterType,
+                    ]);
+                }
             } else {
                 $msg = '<div class="alert alert-danger">Registration failed. Please try again.</div>';
             }
@@ -108,10 +122,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         <div class="mb-3">
                             <label class="form-label">Register As</label>
-                            <select name="user_type" class="form-control" required>
+                            <select name="user_type" id="user_type" class="form-control" required>
                                 <option value="seeker" <?= ($_POST['user_type'] ?? '') === 'seeker' ? 'selected' : '' ?>>Job Seeker</option>
                                 <option value="employer" <?= ($_POST['user_type'] ?? '') === 'employer' ? 'selected' : '' ?>>Employer</option>
                             </select>
+                        </div>
+
+                        <div id="employerFields" style="display:none;">
+                            <div class="mb-3">
+                                <label class="form-label">Posting jobs as</label>
+                                <select name="poster_type" id="poster_type" class="form-control">
+                                    <option value="company" <?= ($_POST['poster_type'] ?? 'company') === 'company' ? 'selected' : '' ?>>A company / organization</option>
+                                    <option value="individual" <?= ($_POST['poster_type'] ?? '') === 'individual' ? 'selected' : '' ?>>An individual (e.g. freelance work)</option>
+                                </select>
+                            </div>
+                            <div class="mb-3" id="companyNameGroup">
+                                <label class="form-label">Company name <span class="text-muted">(optional)</span></label>
+                                <input type="text" name="company_name" class="form-control" maxlength="100"
+                                       value="<?= htmlspecialchars($_POST['company_name'] ?? '') ?>">
+                                <div class="form-text">Leave blank to use your username. You can change it later in Company Profile.</div>
+                            </div>
                         </div>
 
                         <button type="submit" class="btn btn-primary w-100">Register</button>
@@ -126,6 +156,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    const userType = document.getElementById('user_type');
+    const employerFields = document.getElementById('employerFields');
+    const posterType = document.getElementById('poster_type');
+    const companyNameGroup = document.getElementById('companyNameGroup');
+
+    function syncEmployerFields() {
+        employerFields.style.display = userType.value === 'employer' ? 'block' : 'none';
+        companyNameGroup.style.display = posterType.value === 'company' ? 'block' : 'none';
+    }
+    userType.addEventListener('change', syncEmployerFields);
+    posterType.addEventListener('change', syncEmployerFields);
+    syncEmployerFields();
+
     // Password visibility toggle with icons
     const toggleButtons = document.querySelectorAll('.toggle-password');
     toggleButtons.forEach(button => {

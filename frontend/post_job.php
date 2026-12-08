@@ -21,6 +21,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $salary      = trim($_POST['salary'] ?? '');
     $type        = trim($_POST['type'] ?? '');
     $category_id = trim($_POST['category_id'] ?? '');
+    $deadline  = trim($_POST['deadline'] ?? '');
+$vacancies = trim($_POST['vacancies'] ?? '1');
 
     // Validate required fields
     if (!$title || !$description || !$category_id) {
@@ -33,6 +35,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     Salary must be a valid number.
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>';
+                } elseif ($deadline !== '' && (!($dt = DateTime::createFromFormat('Y-m-d', $deadline)) || $dt->format('Y-m-d') !== $deadline || $deadline < job_today())) {
+    $msg = '<div class="alert alert-danger">Deadline must be a valid date, today or later.</div>';
+} elseif (!ctype_digit($vacancies) || (int)$vacancies < 1 || (int)$vacancies > 1000) {
+    $msg = '<div class="alert alert-danger">Vacancies must be a whole number between 1 and 1000.</div>';
     } else {
         // Debug: Check session structure
         error_log("Session user data: " . print_r($_SESSION['user'], true));
@@ -56,7 +62,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'salary'      => $salary ? number_format((float)$salary, 0, '.', '') : null,
             'type'        => $type,
             'category_id' => (int)$category_id,
-            'posted_at'   => date('Y-m-d H:i:s')
+            'posted_at'   => date('Y-m-d H:i:s'),
+            'deadline'  => $deadline !== '' ? $deadline : null,
+            'vacancies' => (int) $vacancies,
         ];
         
         // Debug: Check the data being inserted
@@ -121,7 +129,18 @@ error_log("Posted by type: " . gettype($data['posted_by']));
                 </div>
             </div>
         </div>
-
+<div class="row mb-3">
+    <div class="col-md-6 mb-3 mb-md-0">
+        <label class="form-label">Application Deadline (Optional)</label>
+        <input type="date" name="deadline" class="form-control" min="<?= job_today() ?>"
+               value="<?= htmlspecialchars($_POST['deadline'] ?? '') ?>">
+    </div>
+    <div class="col-md-6">
+        <label class="form-label">Number of Vacancies</label>
+        <input type="number" name="vacancies" class="form-control" min="1" max="1000"
+               value="<?= htmlspecialchars($_POST['vacancies'] ?? '1') ?>">
+    </div>
+</div>
         <div class="mb-3">
             <label class="form-label">Job Category <span class="text-danger">*</span></label>
             <select name="category_id" class="form-select" required>
