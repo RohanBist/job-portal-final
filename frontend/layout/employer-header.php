@@ -85,6 +85,7 @@ var basePath = '<?= $root ?>';
       margin-left: 0.25rem;
     }
   </style>
+  <link rel="stylesheet" href="<?php echo HTTP; ?>assets/css/chatbot.css">
 </head>
 <body>
   <nav class="navbar navbar-expand-lg navbar-light bg-white sticky-top">

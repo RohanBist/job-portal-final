@@ -18,34 +18,37 @@ class Database{
         die($e->getMessage());
     }	
 	}
-
-	public function insert($table,$data=array()){
-
-    if(empty($table) || empty($data)) return false;
-    $fields = implode(',',array_keys($data));
-
-    $sql = "INSERT INTO " . $table ." (" .$fields .") VALUES (?";
-    
-    for ($i=1; $i < count($data); $i++) { 
-        $sql.= ',?';
+public function insert($table, $data = array())
+{
+    if (empty($table) || empty($data)) {
+        return false;
     }
 
-    $sql .= ')';
+    $fields = implode(',', array_keys($data));
 
-    // Debug: Log the SQL and values
-    error_log("INSERT SQL: " . $sql);
-    error_log("INSERT VALUES: " . print_r(array_values($data), true));
+    $placeholders = implode(',', array_fill(0, count($data), '?'));
+
+    $sql = "INSERT INTO " . $table .
+           " (" . $fields . ") VALUES (" . $placeholders . ")";
 
     $stmt = $this->_connect->prepare($sql);
-    try{
+
+    try {
         $result = $stmt->execute(array_values($data));
-        error_log("INSERT RESULT: " . ($result ? "SUCCESS" : "FAILED"));
-        return $this->_connect->lastInsertId();
-    }catch(PDOException $e){
-        error_log("INSERT ERROR: " . $e->getMessage());
-        die($e->getMessage());
+
+        if ($result) {
+            return $this->_connect->lastInsertId();
+        }
+
+        return false;
+
+    } catch (PDOException $e) {
+        // Log the error without exposing message contents.
+        error_log("Database insert failed: " . $e->getMessage());
+        throw $e;
     }
-}	
+}
+
 
 	public function select($table,$column="*",$criteria="",$value=array(),$clause=""){
         if (empty($table)) return false;
