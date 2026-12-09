@@ -42,6 +42,9 @@ echo "<!-- DEBUG: File exists: " . (is_file($fsRoot . 'admin/' . $pageFile) ? 'Y
 
 echo "<!-- DEBUG: Checking frontend path: " . $fsRoot . 'frontend/' . $pageFile . " -->\n";
 echo "<!-- DEBUG: File exists: " . (is_file($fsRoot . 'frontend/' . $pageFile) ? 'YES' : 'NO') . " -->\n";
+$seekerShellPages = ['dashboard', 'profile', 'edit_profile', 'notifications','my_applications','resume_classification'];
+$employerShellPages = ['employer-dashboard', 'post_job', 'edit-job', 'manage-jobs',
+                       'applicants', 'view-applicants', 'schedule-interview', 'edit-company'];
 
 if (is_file($fsRoot . 'admin/' . $pageFile)) {
     echo "<!-- DEBUG: Loading admin page -->\n";
@@ -54,11 +57,17 @@ if (is_file($fsRoot . 'admin/' . $pageFile)) {
     echo "<!-- DEBUG: Loading frontend page -->\n";
     
     // Check if logged in and employer
-    if (isset($_SESSION['user']) && $_SESSION['user']['user_type'] === 'employer' && $page === 'employer-dashboard') {
-        echo "<!-- DEBUG: Loading employer dashboard -->\n";
-        require_once($fsRoot . 'frontend/layout/employer-header.php');
+        if (isset($_SESSION['user']) && $_SESSION['user']['user_type'] === 'employer' && in_array($page, $employerShellPages, true)) {
+        require_once($fsRoot . 'frontend/layout/employer-shell-header.php');
         require_once($fsRoot . 'frontend/' . $pageFile);
-        require_once($fsRoot . 'frontend/layout/employer-footer.php');
+        require_once($fsRoot . 'frontend/layout/employer-shell-footer.php');
+    
+        
+    }
+    elseif (isset($_SESSION['user']) && $_SESSION['user']['user_type'] === 'seeker' && in_array($page, $seekerShellPages, true)) {
+        require_once($fsRoot . 'frontend/layout/seeker-header.php');
+        require_once($fsRoot . 'frontend/' . $pageFile);
+        require_once($fsRoot . 'frontend/layout/seeker-footer.php');
     } else {
         echo "<!-- DEBUG: Loading default frontend page -->\n";
         // Default (job seeker / guest)

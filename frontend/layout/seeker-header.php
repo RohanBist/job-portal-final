@@ -25,6 +25,8 @@ $skTitles = [
     'profile'       => 'My profile',
     'edit_profile'  => 'Edit profile',
     'notifications' => 'Notifications',
+    'my_applications' => 'My applications',
+    'resume_classification' => 'Resume classification',
 ];
 $skTitle = $skTitles[$page] ?? 'Dashboard';
 
@@ -32,10 +34,8 @@ $skTitle = $skTitles[$page] ?? 'Dashboard';
 $skNav = [
     ['dashboard',     'main.php?page=dashboard',             'bi-grid',      'Dashboard'],
     ['profile',       'main.php?page=profile',               'bi-person',    'My profile'],
-    ['applications',  'main.php?page=profile#applications',  'bi-briefcase', 'My applications'],
-    ['notifications', 'main.php?page=notifications',         'bi-bell',      'Notifications'],
-    ['jobs',          'main.php?page=jobs',                  'bi-search',    'Browse jobs'],
-    ['companies',     'main.php?page=companies',             'bi-buildings', 'Companies'],
+    ['my_applications', 'main.php?page=my_applications', 'bi-briefcase', 'My applications'],
+    ['resume_classification', 'main.php?page=resume_classification', 'bi-file-earmark-person', 'Resume classification'],
 ];
 $skActive = ($page === 'edit_profile') ? 'profile' : $page;
 
@@ -167,7 +167,7 @@ function sk_render_nav($items, $active, $unread)
 
   <!-- Sidebar (desktop) -->
   <aside class="sk-sidebar d-none d-lg-flex">
-    <a class="sk-brand" href="main.php?page=dashboard">
+    <a class="sk-brand" href="main.php?page=home">
       <span class="sk-brand-icon"><i class="bi bi-briefcase-fill"></i></span> CareerConnect
     </a>
     <div class="sk-user"><small>Signed in as</small><strong><?= htmlspecialchars($skName) ?></strong></div>
@@ -195,7 +195,7 @@ function sk_render_nav($items, $active, $unread)
         <button class="btn btn-light d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#skMenu" aria-label="Open menu">
           <i class="bi bi-list fs-5"></i>
         </button>
-        <div class="sk-crumb d-none d-sm-block">My workspace <i class="bi bi-chevron-right"></i> <strong><?= htmlspecialchars($skTitle) ?></strong></div>
+        <div class="sk-crumb d-none d-sm-block"> <strong><?= htmlspecialchars($skTitle) ?></strong></div>
       </div>
       <div class="sk-top-actions">
         <a class="sk-top-link d-none d-sm-inline" href="main.php?page=jobs">Browse jobs <i class="bi bi-arrow-up-right"></i></a>
@@ -203,7 +203,7 @@ function sk_render_nav($items, $active, $unread)
           <i class="bi bi-bell"></i>
           <?php if ($skUnread > 0): ?><span class="dot"><?= $skUnread > 99 ? '99+' : $skUnread ?></span><?php endif; ?>
         </a>
-        <div class="sk-avatar" title="<?= htmlspecialchars($skName) ?>"><?= htmlspecialchars($skInitials) ?></div>
+        
       </div>
     </header>
     <main class="sk-content">

@@ -50,7 +50,7 @@ $csrf = $_SESSION['review_csrf'];
 
 $allCategories = resume_categories();
 $levelBadge = ['High' => 'success', 'Medium' => 'warning text-dark', 'Low' => 'secondary'];
-$statusBadge = ['Approved' => 'success', 'Declined' => 'danger', 'Interview Scheduled' => 'info text-dark'];
+$statusBadge = ['Approved' => 'success', 'Declined' => 'danger', 'Interview Scheduled' => 'info text-dark','Withdrawn' => 'secondary',];
 ?>
 
 <div class="container py-5">
