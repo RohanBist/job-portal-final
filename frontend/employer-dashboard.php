@@ -170,15 +170,15 @@ $pipeline = [
             <?php else: ?>
                 <div class="table-responsive">
                     <table class="ed-table">
-                        <thead><tr><th>Job title</th><th>Applications</th><th>Filled</th><th>Deadline</th><th>Status</th></tr></thead>
+                        <thead><tr><th>Job title</th><th>Applications</th><th class="d-none d-md-table-cell">Filled</th><th class="d-none d-md-table-cell">Deadline</th><th>Status</th></tr></thead>
                         <tbody>
                         <?php foreach ($vacancies as $v): ?>
                             <?php $soon = !empty($v->deadline) && $v->deadline <= date('Y-m-d', strtotime($today . ' +3 days')); ?>
                             <tr>
                                 <td><a class="ed-title" href="main.php?page=view-applicants&job_id=<?= (int) $v->id ?>"><?= htmlspecialchars($v->title) ?></a></td>
                                 <td><?= (int) $v->apps ?></td>
-                                <td><?= (int) $v->filled ?> / <?= (int) $v->vacancies ?></td>
-                                <td class="text-muted"><?= !empty($v->deadline) ? date('d M Y', strtotime($v->deadline)) : 'No deadline' ?></td>
+                                <td class="d-none d-md-table-cell"><?= (int) $v->filled ?> / <?= (int) $v->vacancies ?></td>
+                                <td class="text-muted d-none d-md-table-cell"><?= !empty($v->deadline) ? date('d M Y', strtotime($v->deadline)) : 'No deadline' ?></td>
                                 <td><span class="sk-status <?= $soon ? 'pending' : 'approved' ?>"><?= $soon ? 'Closing soon' : 'Active' ?></span></td>
                             </tr>
                         <?php endforeach; ?>

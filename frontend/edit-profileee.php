@@ -1,155 +1,135 @@
 <?php
-// frontend/edit-profileee.php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-
+// frontend/edit-profileee.php  -  employer account settings
+// (rendered inside layout/employer-shell-header.php)
 require_once $root . 'configs/configs.php';
 require_once $root . 'autoload.php';
 
-// Only logged-in users allowed, restrict to employers
 if (!isset($_SESSION['user']) || $_SESSION['user']['user_type'] !== 'employer') {
-    header("Location: main.php?page=login");
+    header('Location: main.php?page=login');
     exit();
 }
 
-$db = Database::instantiate();
-$userId = $_SESSION['user_id'] ?? $_SESSION['user']['id'] ?? null;
-
-if (!$userId) {
-    header("Location: main.php?page=login");
+$db     = Database::instantiate();
+$userId = (int) $_SESSION['user']['id'];
+$found  = $db->select('users', '*', "id = ? AND user_type = 'employer'", [$userId]);
+if (!$found) {
+    header('Location: main.php?page=login');
     exit();
 }
+$user = $found[0];
 
-// Get current user data
-$user = $db->select('users', '*', 'id = ?', [$userId]);
-$user = $user ? $user[0] : null;
-
-if (!$user || $user->user_type !== 'employer') {
-    header("Location: main.php?page=login");
-    exit();
+if (empty($_SESSION['account_csrf'])) {
+    $_SESSION['account_csrf'] = bin2hex(random_bytes(32));
 }
 
-$msg = '';
-$success = false;
+$errors   = [];
+$username = $user->username;
+$email    = $user->email;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = trim($_POST['username'] ?? '');
-    $email = trim($_POST['email'] ?? '');
+    $email    = trim($_POST['email'] ?? '');
+    $current  = trim($_POST['current_password'] ?? '');
     $password = trim($_POST['password'] ?? '');
-    $cpassword = trim($_POST['cpassword'] ?? '');
+    $confirm  = trim($_POST['cpassword'] ?? '');
 
-    // Validate inputs
-    if (!$username || !$email) {
-        $msg = '<div class="alert alert-danger alert-dismissible fade show"><i class="bi bi-exclamation-circle me-2"></i>Please fill in all required fields.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $msg = '<div class="alert alert-danger alert-dismissible fade show"><i class="bi bi-exclamation-circle me-2"></i>Invalid email format.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
-    } elseif ($password && $password !== $cpassword) {
-        $msg = '<div class="alert alert-danger alert-dismissible fade show"><i class="bi bi-exclamation-circle me-2"></i>Passwords do not match.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
-    } elseif ($password && strlen($password) < 6) {
-        $msg = '<div class="alert alert-danger alert-dismissible fade show"><i class="bi bi-exclamation-circle me-2"></i>Password must be at least 6 characters long.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
-    } else {
-        // Check email uniqueness (excluding current user)
-        $existing = $db->select('users', 'id', 'email = ? AND id != ?', [$email, $userId]);
-        if ($existing) {
-            $msg = '<div class="alert alert-warning alert-dismissible fade show"><i class="bi bi-exclamation-triangle me-2"></i>Email is already registered.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
-        } else {
-            // Prepare update data
-            $data = [
-                'username' => $username,
-                'email' => $email,
-            ];
-            if ($password) {
-                $data['password'] = password_hash($password, PASSWORD_DEFAULT);
-            }
+    if (!hash_equals($_SESSION['account_csrf'], $_POST['csrf'] ?? '')) {
+        $errors[] = 'Your session expired. Please reload the page.';
+    }
+    if (mb_strlen($username) < 3 || mb_strlen($username) > 50) { $errors[] = 'Username must be 3 to 50 characters.'; }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL))            { $errors[] = 'Please enter a valid email address.'; }
+    if ($password !== '' && strlen($password) < 6)             { $errors[] = 'New password must be at least 6 characters.'; }
+    if ($password !== $confirm)                                { $errors[] = 'New passwords do not match.'; }
+    if (($password !== '' || $email !== $user->email) && !password_verify($current, $user->password)) {
+        $errors[] = 'Enter your correct current password to change your email or password.';
+    }
+    if (!$errors && $db->select('users', 'id', 'email = ? AND id != ?', [$email, $userId])) {
+        $errors[] = 'That email is already registered.';
+    }
 
-            // Update user
-            $updated = $db->update('users', $data, 'id = ?', [$userId]);
-            if ($updated) {
-                // Update session data
-                $_SESSION['user']['username'] = $username;
-                $_SESSION['user']['email'] = $email;
-                $_SESSION['user']['user_type'] = $user->user_type; // Preserve user type
-
-                $success = true;
-                $msg = '<div class="alert alert-success alert-dismissible fade show"><i class="bi bi-check-circle me-2"></i>Profile updated successfully! Redirecting to dashboard...<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
-                header("Refresh: 2; url=main.php?page=employer-dashboard");
-            } else {
-                $msg = '<div class="alert alert-danger alert-dismissible fade show"><i class="bi bi-exclamation-circle me-2"></i>Failed to update profile. Please try again.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
-            }
+    if (!$errors) {
+        $data = ['username' => $username, 'email' => $email];
+        if ($password !== '') {
+            $data['password'] = password_hash($password, PASSWORD_DEFAULT);
         }
+        if ($db->update('users', $data, 'id = ?', [$userId])) {
+            $_SESSION['user']['username'] = $username;
+            $_SESSION['user']['email']    = $email;
+            header('Location: main.php?page=edit-profileee&saved=1');
+            exit();
+        }
+        $errors[] = 'Could not update your account. Please try again.';
     }
 }
+$e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 ?>
 
-<!-- Add Bootstrap Icons -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<style>
+.ac { max-width: 720px; }
+.ac .form-label { font-size: .8rem; font-weight: 600; color: #374151; }
+.ac .form-control { border: 1px solid var(--sk-border); border-radius: 10px; padding: 10px 14px; font-size: .9rem; }
+</style>
 
-<div class="d-flex justify-content-center my-5">
-    <div class="card shadow p-4" style="max-width: 400px; width: 100%;">
-        <h3 class="text-center mb-4">Edit Profile</h3>
+<div class="ac">
+    <h1 class="sk-h1">Account settings</h1>
+    <p class="sk-sub mb-4">Update your sign-in details.</p>
 
-        <?php echo $msg; ?>
+    <?php if (isset($_GET['saved'])): ?><div class="alert alert-success">Account updated.</div><?php endif; ?>
+    <?php if ($errors): ?>
+        <div class="alert alert-danger"><ul class="mb-0">
+            <?php foreach ($errors as $err): ?><li><?= $e($err) ?></li><?php endforeach; ?>
+        </ul></div>
+    <?php endif; ?>
 
-        <form method="POST" action="main.php?page=edit-profileee">
-            <div class="form-floating mb-3">
-                <input type="text" name="username" class="form-control" id="username" 
-                       required minlength="3" maxlength="50" value="<?php echo htmlspecialchars($user->username ?? ''); ?>" 
-                       placeholder="Username">
-                <label for="username">Username</label>
+    <form method="post">
+        <input type="hidden" name="csrf" value="<?= $e($_SESSION['account_csrf']) ?>">
+
+        <div class="sk-card mb-3">
+            <h2 class="h6 fw-bold mb-3">Account details</h2>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="username">Username</label>
+                    <input class="form-control" id="username" name="username" required minlength="3" maxlength="50" value="<?= $e($username) ?>">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="email">Email</label>
+                    <input class="form-control" type="email" id="email" name="email" required value="<?= $e($email) ?>">
+                </div>
             </div>
+        </div>
 
-            <div class="form-floating mb-3">
-                <input type="email" name="email" class="form-control" id="email" 
-                       required value="<?php echo htmlspecialchars($user->email ?? ''); ?>" 
-                       placeholder="Email">
-                <label for="email">Email</label>
+        <div class="sk-card mb-3">
+            <h2 class="h6 fw-bold mb-1">Password</h2>
+            <p class="small text-muted">Leave the new password empty to keep your current one.</p>
+            <div class="row g-3">
+                <div class="col-12">
+                    <label class="form-label" for="current_password">Current password</label>
+                    <input class="form-control" type="password" id="current_password" name="current_password" autocomplete="current-password">
+                    <div class="form-text">Needed only to change your email or password.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="password">New password</label>
+                    <input class="form-control" type="password" id="password" name="password" minlength="6" autocomplete="new-password">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="cpassword">Confirm new password</label>
+                    <input class="form-control" type="password" id="cpassword" name="cpassword" minlength="6" autocomplete="new-password">
+                </div>
+                <div class="col-12 form-check ms-2">
+                    <input class="form-check-input" type="checkbox" id="showPw">
+                    <label class="form-check-label small" for="showPw">Show passwords</label>
+                </div>
             </div>
+        </div>
 
-            <div class="form-floating mb-3 position-relative">
-                <input type="password" name="password" class="form-control" id="password" 
-                       minlength="6" placeholder="New Password">
-                <label for="password">New Password (optional)</label>
-                <button type="button" class="btn btn-link position-absolute top-50 end-0 translate-middle-y me-2 p-0 text-secondary toggle-password" onclick="togglePassword('password', this)">
-                    <i class="bi bi-eye"></i>
-                </button>
-            </div>
-
-            <div class="form-floating mb-3 position-relative">
-                <input type="password" name="cpassword" class="form-control" id="cpassword" 
-                       minlength="6" placeholder="Confirm New Password">
-                <label for="cpassword">Confirm New Password</label>
-                <button type="button" class="btn btn-link position-absolute top-50 end-0 translate-middle-y me-2 p-0 text-secondary toggle-password" onclick="togglePassword('cpassword', this)">
-                    <i class="bi bi-eye"></i>
-                </button>
-            </div>
-
-            <div class="mb-3">
-                <label class="form-label">User Type</label>
-                <p class="form-control-static"><?php echo htmlspecialchars(ucfirst($user->user_type ?? '')); ?></p>
-            </div>
-
-            <button type="submit" class="btn btn-primary w-100">Update Profile</button>
-            <p class="text-center mt-3 mb-0">
-                <a href="main.php?page=employer-dashboard">Back to Profile</a>
-            </p>
-        </form>
-    </div>
+        <button type="submit" class="sk-btn">Save changes</button>
+    </form>
 </div>
 
 <script>
-function togglePassword(id, button) {
-    const field = document.getElementById(id);
-    const icon = button.querySelector('i');
-    
-    if (field.type === "password") {
-        field.type = "text";
-        icon.classList.remove('bi-eye');
-        icon.classList.add('bi-eye-slash');
-    } else {
-        field.type = "password";
-        icon.classList.remove('bi-eye-slash');
-        icon.classList.add('bi-eye');
-    }
-}
+document.getElementById('showPw').addEventListener('change', function () {
+    ['current_password', 'password', 'cpassword'].forEach(id => {
+        document.getElementById(id).type = this.checked ? 'text' : 'password';
+    });
+});
 </script>

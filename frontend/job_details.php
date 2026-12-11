@@ -3,6 +3,7 @@
 //if (session_status() === PHP_SESSION_NONE) session_start();
 require_once $root . 'configs/configs.php';
 require_once $root . 'autoload.php';
+require_once $root . 'helpers/job_display.php';
 
 if (!isset($_GET['id']) || !is_numeric($_GET['id'])) {
     echo "<div class='alert alert-danger'>Invalid Job ID.</div>";
@@ -19,6 +20,10 @@ if (!$jobs) {
 }
 
 $job = $jobs[0]; // Get the first job from the array
+if ($job->status === 'Draft' && (int) ($_SESSION['user']['id'] ?? 0) !== (int) $job->employer_id) {
+    echo "<div class='alert alert-warning'>Job not found.</div>";
+    exit;
+}
 
 // Get category name
 $categoryResult = $db->select('job_categories', 'name', 'id = ?', [$job->category_id]);
@@ -51,11 +56,16 @@ $categoryName = $categoryResult ? $categoryResult[0]->name : 'Uncategorized';
                     <p class="text-muted mb-2">
                         <i class="bi bi-clock me-2"></i><strong>Type:</strong> <?= htmlspecialchars($job->type ?? 'Not specified') ?>
                     </p>
+                    <?php if (!empty($job->work_mode)): ?>
+                    <p class="text-muted mb-2"><i class="bi bi-building me-2"></i><strong>Work mode:</strong> <?= htmlspecialchars($job->work_mode) ?></p>
+                    <?php endif; ?>
+                    <?php if (!empty($job->experience)): ?>
+                    <p class="text-muted mb-2"><i class="bi bi-award me-2"></i><strong>Experience:</strong> <?= htmlspecialchars($job->experience) ?></p>
+                    <?php endif; ?>
                 </div>
                 <div class="col-md-6">
                     <p class="text-muted mb-2">
-                        <i class="bi bi-currency-rupee me-2"></i><strong>Salary:</strong> 
-                        <?= !empty($job->salary) ? 'Rs. ' . number_format($job->salary) : 'Negotiable' ?>
+                        <?= htmlspecialchars(job_salary_text($job)) ?>
                     </p>
                     <p class="text-muted mb-2">
                         <i class="bi bi-calendar me-2"></i><strong>Posted at:</strong> <?= date('F j, Y', strtotime($job->posted_at)) ?>
@@ -70,6 +80,15 @@ $categoryName = $categoryResult ? $categoryResult[0]->name : 'Uncategorized';
                 <h5 class="mb-3">Job Description</h5>
                 <p class="lead"><?= nl2br(htmlspecialchars($job->description)) ?></p>
             </div>
+
+            <?php $skillList = job_skills_list($job); if ($skillList): ?>
+            <div class="mb-4">
+                <h5 class="mb-3">Required skills</h5>
+                <?php foreach ($skillList as $s): ?>
+                    <span class="badge bg-light text-dark border me-2 mb-2"><?= htmlspecialchars($s) ?></span>
+                <?php endforeach; ?>
+            </div>
+            <?php endif; ?>
 
             <hr>
 

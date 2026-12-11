@@ -165,6 +165,19 @@ function ek_render_nav($items, $active)
     .sk-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--sk-border); }
     .sk-row:first-of-type { border-top: 0; }
 
+
+    /* ---- layout safety: never let content push the page sideways ---- */
+    .sk-main { overflow-x: clip; }
+    .sk-content { min-width: 0; padding: 32px 40px; }
+    .sk-content img, .sk-content canvas { max-width: 100%; }
+    .sk-card { min-width: 0; }
+
+    /* rows with a name on the left and badges / actions on the right wrap instead of overflowing */
+    .sk-row { flex-wrap: wrap; gap: 8px 16px; }
+    .sk-row > div { min-width: 0; }
+    .sk-row > div:first-child { flex: 1 1 180px; overflow-wrap: anywhere; }
+    .sk-row > div:last-child { flex-wrap: wrap; row-gap: 8px; }
+
     @media (max-width: 991.98px) {
       .sk-topbar { padding: 0 16px; }
       .sk-content { padding: 20px 16px; }
@@ -218,4 +231,4 @@ function ek_render_nav($items, $active)
         <div class="sk-avatar" title="<?= htmlspecialchars($ekCompany) ?>"><?= htmlspecialchars($ekInitials) ?></div>
       </div>
     </header>
-    <main class="sk-content"></main>
+    <main class="sk-content">
