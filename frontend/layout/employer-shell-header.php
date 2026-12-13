@@ -184,6 +184,7 @@ function ek_render_nav($items, $active)
       .sk-h1 { font-size: 1.5rem; }
     }
   </style>
+   <link rel="stylesheet" href="<?php echo HTTP; ?>assets/css/chatbot.css">
 </head>
 <body class="sk-body">
 <div class="sk-shell">

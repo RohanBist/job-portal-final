@@ -267,6 +267,7 @@ if (isset($_SESSION['user'])) {
     }
   </style>
   <link href="https://cdn.jsdelivr.net/npm/aos@2.3.4/dist/aos.css" rel="stylesheet">
+  <link rel="stylesheet" href="<?php echo HTTP; ?>assets/css/chatbot.css">
 </head>
 <body class="d-flex flex-column min-vh-100">
    <nav class="navbar navbar-expand-lg navbar-light bg-white sticky-top">
