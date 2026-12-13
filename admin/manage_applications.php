@@ -1,349 +1,178 @@
 <?php
 // admin/manage_applications.php
-
-// Start session only if not already started
 if (session_status() === PHP_SESSION_NONE) {
     session_name('JOB_PORTAL_ADMIN_SESSION');
     @session_start();
 }
-
-// Load required files
 require('../configs/configs.php');
 require_once('../autoload.php');
 
-// Ensure only admin can access
 if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header("Location: index.php");
+    header('Location: index.php');
     exit();
 }
 
 $db = Database::instantiate();
+if (empty($_SESSION['admin_apps_csrf'])) {
+    $_SESSION['admin_apps_csrf'] = bin2hex(random_bytes(32));
+}
 
-// Get filter parameters
-$filter_status = $_GET['status'] ?? '';
-$search_query = $_GET['search'] ?? '';
+$tabs = ['' => 'All', 'Pending' => 'Under review', 'Approved' => 'Approved', 'Interview Scheduled' => 'Interview',
+         'Declined' => 'Declined', 'Withdrawn' => 'Withdrawn'];
+$pillClass = ['Pending' => 'pending', 'Approved' => 'approved', 'Interview Scheduled' => 'interview', 'Declined' => 'declined', 'Withdrawn' => 'declined'];
 
-// Build WHERE clause
-$where = "";
+$wanted = $_GET['status'] ?? (($_GET['filter'] ?? '') === 'pending' ? 'Pending' : '');   // "filter=pending" comes from the overview page
+$status = array_key_exists($wanted, $tabs) ? $wanted : '';
+$search = trim($_GET['search'] ?? '');
+$perPage = 10;
+
+$url = function (array $over = []) use ($status, $search) {
+    $args = array_merge(['status' => $status, 'search' => $search, 'p' => 1], $over);
+    $args = array_filter($args, fn($v) => $v !== '' && $v !== 1);
+    return 'manage_applications.php' . ($args ? '?' . http_build_query($args) : '');
+};
+
+// ---------- delete (POST + CSRF) ----------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_application'])) {
+    $result = 'failed';
+    if (!hash_equals($_SESSION['admin_apps_csrf'], $_POST['csrf'] ?? '')) {
+        $result = 'token';
+    } elseif ($db->delete('applications', 'id = ?', [(int) ($_POST['application_id'] ?? 0)])) {
+        $result = 'deleted';
+    }
+    header('Location: ' . $url() . (strpos($url(), '?') === false ? '?' : '&') . 'result=' . $result);
+    exit();
+}
+
+// ---------- counts (an empty status counts as Pending) ----------
+$counts = array_fill_keys(array_keys($tabs), 0);
+foreach ($db->select('applications', "COALESCE(NULLIF(status, ''), 'Pending') AS st, COUNT(*) AS n", '', [], 'GROUP BY st') ?: [] as $r) {
+    if (isset($counts[$r->st])) { $counts[$r->st] = (int) $r->n; }
+    $counts[''] += (int) $r->n;
+}
+
+// ---------- filtered list with pages ----------
+$where = [];
 $params = [];
-
-if (!empty($filter_status)) {
-    $where = "a.status = ?";
-    $params[] = $filter_status;
+if ($status === 'Pending')  { $where[] = "(a.status = 'Pending' OR a.status IS NULL OR a.status = '')"; }
+elseif ($status !== '')     { $where[] = 'a.status = ?'; $params[] = $status; }
+if ($search !== '') {
+    $where[] = "(j.title LIKE ? OR u.username LIKE ? OR u.email LIKE ? OR sp.full_name LIKE ?)";
+    array_push($params, "%$search%", "%$search%", "%$search%", "%$search%");
 }
+$whereSql = implode(' AND ', $where);
+$from = 'applications a LEFT JOIN jobs j ON a.job_id = j.id LEFT JOIN users u ON a.user_id = u.id LEFT JOIN seeker_profiles sp ON sp.user_id = u.id';
 
-if (!empty($search_query)) {
-    if (!empty($where)) $where .= " AND ";
-    $where .= "(j.title LIKE ? OR u.username LIKE ?)";
-    $params[] = "%$search_query%";
-    $params[] = "%$search_query%";
-}
+$total  = $db->count($from, $whereSql, $params);
+$pages  = max(1, (int) ceil($total / $perPage));
+$pageNo = min($pages, max(1, (int) ($_GET['p'] ?? 1)));
+$offset = ($pageNo - 1) * $perPage;
+$apps   = $db->select(
+    $from,
+    "a.*, j.title AS job_title, j.posted_by, u.email, COALESCE(NULLIF(sp.full_name, ''), u.username) AS applicant_name",
+    $whereSql, $params,
+    'ORDER BY a.applied_at DESC LIMIT ' . $perPage . ' OFFSET ' . $offset
+) ?: [];
 
-// Get all applications with job titles and applicant usernames
-$applications = $db->select(
-    "applications a 
-     LEFT JOIN jobs j ON a.job_id = j.id 
-     LEFT JOIN users u ON a.user_id = u.id",
-    "a.*, j.title as job_title, u.username as applicant_name",
-    $where,
-    $params,
-    "ORDER BY a.applied_at DESC"
-);
+$flash = [
+    'deleted' => ['success', 'Application deleted.'],
+    'missing' => ['warning', 'That application no longer exists.'],
+    'token'   => ['danger', 'Your session expired. Please try again.'],
+    'failed'  => ['danger', 'The application could not be deleted.'],
+][$_GET['result'] ?? ''] ?? null;
 
-// Get application counts for stats
-$totalApplications = $db->count("applications");
-$pendingApplications = $db->count("applications", "status = ? OR status IS NULL OR status = ''", ["Pending"]);
-$approvedApplications = $db->count("applications", "status = ?", ["Approved"]);
-$declinedApplications = $db->count("applications", "status = ?", ["Declined"]);
+$e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 
-// Handle application actions
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    if (isset($_POST['delete_application'])) {
-        $applicationId = $_POST['application_id'];
-        $db->delete("applications", "id = ?", [$applicationId]);
-        header("Location: manage_applications.php?success=Application deleted successfully" . (!empty($filter_status) ? "&status=$filter_status" : "") . (!empty($search_query) ? "&search=$search_query" : ""));
-        exit();
-    }
-    
-    if (isset($_POST['update_status'])) {
-        $applicationId = $_POST['application_id'];
-        $newStatus = $_POST['status'];
-        if (in_array($newStatus, ['Pending', 'Approved', 'Declined'])) {
-            $db->update("applications", ["status" => $newStatus], "id = ?", [$applicationId]);
-            header("Location: manage_applications.php?success=Application status updated" . (!empty($filter_status) ? "&status=$filter_status" : "") . (!empty($search_query) ? "&search=$search_query" : ""));
-            exit();
-        } else {
-            header("Location: manage_applications.php?error=Invalid status selected");
-            exit();
-        }
-    }
-}
-
-// Include header, navigation, and footer from layout folder
 require_once('layout/header.php');
 require_once('layout/navigation.php');
 ?>
 
+<style>
+.ma-tab { display: inline-block; padding: 7px 14px; border: 1px solid var(--ad-border); border-radius: 8px; background: #fff; color: var(--ad-text); text-decoration: none; font-size: .85rem; }
+.ma-tab.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+.ma-pill { padding: 3px 10px; border-radius: 6px; font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.ma-pill.pending { background: #fef3c7; color: #92400e; }
+.ma-pill.approved { background: #e7f8f1; color: #047857; }
+.ma-pill.interview { background: #e0f2fe; color: #0369a1; }
+.ma-pill.declined { background: #fee2e2; color: #991b1b; }
+.ma-page { min-width: 34px; height: 34px; border: 1px solid var(--ad-border); border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--ad-text); text-decoration: none; font-size: .85rem; background: #fff; }
+.ma-page.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+</style>
+
 <div class="container-fluid p-4">
-    <!-- Header Section -->
-    <div class="row mb-4">
-        <div class="col-12">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <h2 class="mb-2 fw-bold">Application Management</h2>
-                    <p class="text-muted mb-0">View and manage job applications</p>
-                </div>
+    <div class="mb-4">
+        <h1 class="h3 fw-bold mb-1">Application management</h1>
+        <p class="text-muted mb-0">Monitor applications across the platform. Employers make the hiring decisions.</p>
+    </div>
+
+    <?php if ($flash): ?><div class="alert alert-<?= $flash[0] ?>"><?= $e($flash[1]) ?></div><?php endif; ?>
+
+    <div class="card p-3 mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="d-flex flex-wrap gap-2">
+                <?php foreach ($tabs as $key => $label): ?>
+                    <a class="ma-tab <?= $status === $key ? 'active' : '' ?>" href="<?= $e($url(['status' => $key, 'p' => 1])) ?>"><?= $label ?> (<?= $counts[$key] ?>)</a>
+                <?php endforeach; ?>
             </div>
+            <form method="get" class="d-flex gap-2">
+                <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= $e($status) ?>"><?php endif; ?>
+                <input type="search" name="search" class="form-control" placeholder="Search applicant or job" value="<?= $e($search) ?>">
+                <button class="btn btn-outline-primary" type="submit" aria-label="Search"><i class="fas fa-search"></i></button>
+                <?php if ($search !== ''): ?><a class="btn btn-outline-secondary" href="<?= $e($url(['search' => ''])) ?>">Clear</a><?php endif; ?>
+            </form>
         </div>
     </div>
 
-    <!-- Stats Cards -->
-    <div class="row mb-4 g-4">
-        <div class="col-md-3">
-            <div class="card dashboard-card border-0 bg-primary text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-file-alt"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Total Applications</h6>
-                    <h3 class="mb-0 fw-bold"><?= $totalApplications ?></h3>
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 no-dt">
+                <thead><tr><th>Applicant</th><th>Job</th><th>Documents</th><th>Status</th><th>Applied</th><th class="text-end">Actions</th></tr></thead>
+                <tbody>
+                <?php if (!$apps): ?>
+                    <tr><td colspan="6" class="text-center text-muted py-5">No applications match these filters.</td></tr>
+                <?php endif; ?>
+                <?php foreach ($apps as $a):
+                    $st = $a->status ?: 'Pending';
+                ?>
+                    <tr>
+                        <td>
+                            <div class="fw-semibold"><?= $e($a->applicant_name ?? 'Unknown applicant') ?></div>
+                            <small class="text-muted"><?= $e($a->email ?? '') ?></small>
+                        </td>
+                        <td>
+                            <div><?= $e($a->job_title ?? 'Deleted job') ?></div>
+                            <small class="text-muted"><?= $e($a->posted_by ?? '') ?></small>
+                        </td>
+                        <td class="small">
+                            <div><?= !empty($a->cv_filename) ? '<i class="fas fa-check text-success me-1"></i>CV' : '<span class="text-muted">No CV</span>' ?></div>
+                            <div><?= !empty($a->cover_letter) ? '<i class="fas fa-check text-success me-1"></i>Cover letter' : '<span class="text-muted">No cover letter</span>' ?></div>
+                        </td>
+                        <td><span class="ma-pill <?= $pillClass[$st] ?? 'pending' ?>"><?= $e($tabs[$st] ?? $st) ?></span></td>
+                        <td class="text-nowrap"><?= date('M j, Y', strtotime($a->applied_at)) ?></td>
+                        <td class="text-end text-nowrap">
+                            <a class="btn btn-sm btn-outline-primary" href="view_application.php?id=<?= (int) $a->id ?>">View</a>
+                            <form method="post" class="d-inline" onsubmit="return confirm('Delete this application? This cannot be undone.')">
+                                <input type="hidden" name="csrf" value="<?= $e($_SESSION['admin_apps_csrf']) ?>">
+                                <input type="hidden" name="application_id" value="<?= (int) $a->id ?>">
+                                <button class="btn btn-sm btn-outline-danger" name="delete_application" value="1">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-3 border-top">
+            <span class="small text-muted"><?= $total ? 'Showing ' . ($offset + 1) . '-' . ($offset + count($apps)) . ' of ' . $total : 'No results' ?></span>
+            <?php if ($pages > 1): ?>
+                <div class="d-flex flex-wrap gap-1">
+                    <?php for ($i = 1; $i <= $pages; $i++): ?>
+                        <a class="ma-page <?= $i === $pageNo ? 'active' : '' ?>" href="<?= $e($url(['p' => $i])) ?>"><?= $i ?></a>
+                    <?php endfor; ?>
                 </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card dashboard-card border-0 bg-warning text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-hourglass-half"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Pending Applications</h6>
-                    <h3 class="mb-0 fw-bold"><?= $pendingApplications ?></h3>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card dashboard-card border-0 bg-success text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-check-circle"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Approved Applications</h6>
-                    <h3 class="mb-0 fw-bold"><?= $approvedApplications ?></h3>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card dashboard-card border-0 bg-danger text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-times-circle"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Declined Applications</h6>
-                    <h3 class="mb-0 fw-bold"><?= $declinedApplications ?></h3>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Filters and Search -->
-    <div class="card dashboard-card border-0 mb-4" style="overflow: visible; z-index: 100;">
-        <div class="card-body"style="position: relative; overflow: visible;">
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <form method="GET" class="d-flex">
-                        <input type="text" name="search" class="form-control me-2" placeholder="Search by job title or applicant..." 
-                               value="<?= htmlspecialchars($search_query) ?>">
-                        <button type="submit" class="btn btn-outline-primary">
-                            <i class="fas fa-search"></i>
-                        </button>
-                    </form>
-                </div>
-                <div class="col-md-6">
-                    <div class="d-flex gap-2 justify-content-md-end">
-                        <a href="manage_applications.php" class="btn btn-outline-secondary">
-                            <i class="fas fa-sync"></i> Reset
-                        </a>
-                        <div class="dropdown">
-                            <button class="btn btn-outline-primary dropdown-toggle" type="button" 
-                                    data-bs-toggle="dropdown">
-                                <i class="fas fa-filter me-1"></i>Filter: <?= !empty($filter_status) ? $filter_status : 'All' ?>
-                            </button>
-                            <ul class="dropdown-menu">
-                                <li><a class="dropdown-item <?= empty($filter_status) ? 'active' : '' ?>" href="manage_applications.php">All Applications</a></li>
-                                
-                                <li><a class="dropdown-item <?= $filter_status === 'Approved' ? 'active' : '' ?>" href="manage_applications.php?status=Approved">Approved</a></li>
-                                <li><a class="dropdown-item <?= $filter_status === 'Declined' ? 'active' : '' ?>" href="manage_applications.php?status=Declined">Declined</a></li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Success/Error Messages -->
-    <?php if (isset($_GET['success'])): ?>
-        <div class="alert alert-success alert-dismissible fade show mb-4" role="alert">
-            <i class="fas fa-check-circle me-2"></i>
-            <?= htmlspecialchars($_GET['success']) ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
-    <?php endif; ?>
-    <?php if (isset($_GET['error'])): ?>
-        <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert">
-            <i class="fas fa-exclamation-circle me-2"></i>
-            <?= htmlspecialchars($_GET['error']) ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
-    <?php endif; ?>
-
-    <!-- Applications Table -->
-    <div class="card dashboard-card border-0" style="position: relative; z-index: 1;">
-        <div class="card-header bg-white d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Applications List</h5>
-            <span class="badge bg-primary"><?= count($applications) ?> applications</span>
-        </div>
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table admin-table table-hover mb-0" id="applications-table">
-                    <thead>
-                        <tr>
-                            <th>Job Title</th>
-                            <th>Applicant</th>
-                            <th>Cover Letter</th>
-                            <th>CV</th>
-                            <th>Applied Date</th>
-                            <th>Status</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (!empty($applications) && is_array($applications)): ?>
-                            <?php foreach ($applications as $application): ?>
-                            <tr>
-                                <td><?= htmlspecialchars($application->job_title ?? 'Unknown Job') ?></td>
-                                <td><?= htmlspecialchars($application->applicant_name ?? 'Unknown Applicant') ?></td>
-                                <td>
-                                    <?php
-                                    $cover_letter = htmlspecialchars($application->cover_letter ?? '');
-                                    echo strlen($cover_letter) > 50 ? substr($cover_letter, 0, 50) . '...' : $cover_letter;
-                                    ?>
-                                </td>
-                                <td>
-                                    <?php if ($application->cv_filename && file_exists("../Uploads/CV/" . $application->cv_filename)): ?>
-                                        <a href="../Uploads/CV/<?= htmlspecialchars($application->cv_filename) ?>" 
-                                           download class="btn btn-sm btn-outline-primary">
-                                            <i class="fas fa-download"></i> Download CV
-                                        </a>
-                                    <?php else: ?>
-                                        No CV
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <div><?= date('M j, Y', strtotime($application->applied_at)) ?></div>
-                                    <small class="text-muted"><?= date('g:i A', strtotime($application->applied_at)) ?></small>
-                                </td>
-                                <td>
-                                    <span class="status-badge badge-<?= $application->status == 'Pending' ? 'warning' : ($application->status == 'Approved' ? 'success' : ($application->status == 'Declined' ? 'danger' : 'secondary')) ?>">
-                                        <?= htmlspecialchars($application->status ?: 'Pending') ?>
-                                    </span>
-                                </td>
-                                <td>
-                                    <div class="btn-group">
-                                        <a href="view_application.php?id=<?= $application->id ?>" class="btn btn-sm btn-outline-info">
-                                            <i class="fas fa-eye"></i>
-                                        </a>
-                                        <form method="POST" style="display:inline;" onsubmit="this.querySelector('select').disabled = true;">
-                                            <input type="hidden" name="application_id" value="<?= $application->id ?>">
-                                            <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
-                                                <option value="Pending" <?= $application->status == 'Pending' ? 'selected' : '' ?>>Pending</option>
-                                                <option value="Approved" <?= $application->status == 'Approved' ? 'selected' : '' ?>>Approved</option>
-                                                <option value="Declined" <?= $application->status == 'Declined' ? 'selected' : '' ?>>Declined</option>
-                                            </select>
-                                            <input type="hidden" name="update_status" value="1">
-                                        </form>
-                                        <form method="POST" style="display:inline;">
-                                            <input type="hidden" name="application_id" value="<?= $application->id ?>">
-                                            <button type="submit" name="delete_application" class="btn btn-sm btn-outline-danger" 
-                                                    onclick="return confirm('Are you sure you want to delete this application?')">
-                                                <i class="fas fa-trash"></i>
-                                            </button>
-                                        </form>
-                                    </div>
-                                </td>
-                            </tr>
-                            <?php endforeach; ?>
-                        <?php else: ?>
-                            <tr>
-                                <td colspan="7" class="text-center py-5">
-                                    <div class="py-4">
-                                        <i class="fas fa-file-alt fa-3x text-muted mb-3"></i>
-                                        <h5 class="text-muted">No applications found</h5>
-                                        <p class="text-muted">Try adjusting your search or filter criteria</p>
-                                        <a href="manage_applications.php" class="btn btn-outline-primary">
-                                            <i class="fas fa-sync me-2"></i>Reset Filters
-                                        </a>
-                                    </div>
-                                </td>
-                            </tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
+            <?php endif; ?>
         </div>
     </div>
 </div>
 
-<?php
-// Include footer from layout folder
-require_once('layout/footer.php');
-?>
-
-<script>
-// Initialize DataTables with custom settings
-$(document).ready(function() {
-    // Destroy existing DataTable instance if it exists
-    if ($.fn.DataTable.isDataTable('#applications-table')) {
-        $('#applications-table').DataTable().destroy();
-    }
-    
-    // Initialize DataTable
-    $('#applications-table').DataTable({
-        responsive: true,
-        pageLength: 10,
-        language: {
-            search: "_INPUT_",
-            searchPlaceholder: "Search applications..."
-        },
-        columnDefs: [
-            { orderable: false, targets: -1 } // Disable sorting on Actions column
-        ]
-    });
-});
-</script>
-<style>
-/* Fix for dropdown menu */
-.dropdown-menu {
-    z-index: 1000 !important;
-}
-
-/* Ensure dropdown container doesn't clip content */
-.card-body {
-    overflow: visible !important;
-}
-
-/* Make sure the dropdown has proper positioning context */
-.dropdown {
-    position: static;
-}
-
-/* Ensure the filter card has higher z-index than the jobs card */
-.dashboard-card.mb-4 {
-    z-index: 100;
-}
-
-/* Ensure the jobs card has lower z-index */
-.dashboard-card:not(.mb-4) {
-    z-index: 1;
-}
-</style>
+<?php require_once('layout/footer.php'); ?>
