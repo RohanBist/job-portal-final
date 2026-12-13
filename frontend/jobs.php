@@ -15,7 +15,7 @@ $category = $_GET['category'] ?? '';
 // Build query conditions
 $conditions = [];
 $params = [];
-
+$conditions[] = "status <> 'Draft'";
 if (!empty($search)) {
     $conditions[] = "(title LIKE ? OR description LIKE ?)";
     $params[] = "%$search%";

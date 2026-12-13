@@ -28,6 +28,11 @@ if (!isset($_SESSION['user'])) {
     echo "<script>window.location.href='main.php?page=login';</script>";
     exit;
 }
+// Only job seekers can apply
+if (($_SESSION['user']['user_type'] ?? '') !== 'seeker') {
+    echo '<div class="container py-5"><div class="alert alert-warning">Only job seeker accounts can apply for jobs.</div></div>';
+    return;
+}
 
 // Get user ID from session
 $userId = $_SESSION['user_id'] ?? $_SESSION['user']['id'] ?? null;

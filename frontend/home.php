@@ -21,7 +21,7 @@ $categories = $db->select(
 );
 
 // Fetch featured jobs (latest 4 jobs)
-$featured = $db->select('jobs', '*', '', [], 'ORDER BY posted_at DESC LIMIT 4');
+$featured = $db->select('jobs', '*', "status = 'Open'", [], 'ORDER BY posted_at DESC LIMIT 4');
 
 // Get total stats
 $totalJobs = $db->count('jobs');
@@ -161,7 +161,7 @@ $totalCandidates = $db->count('users', 'user_type = "seeker"');
   <div class="container">
     <div class="text-center mb-5">
       <h2 class="section-title">Featured Jobs</h2>
-      <p class="lead text-muted">Recently added premium jobs</p>
+      <p class="lead text-muted">Recently added jobs</p>
     </div>
     <div class="row g-4">
       <?php if ($featured): ?>
@@ -200,10 +200,10 @@ $totalCandidates = $db->count('users', 'user_type = "seeker"');
                       
                       <!-- Job Description Preview -->
                       <p class="text-muted mb-3 job-description">
-                        <?= nl2br(htmlspecialchars(substr($job->description, 0, 120))) ?>...
+                        <?= htmlspecialchars(mb_strimwidth($job->description, 0, 120, '...')) ?>
                       </p>
                       
-                      <div class="d-flex justify-content-between align-items-center">
+                      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-auto">
                         <!-- Salary -->
                         <?php if (!empty($job->salary)): ?>
                           <span class="fw-bold text-success">Rs. <?= number_format($job->salary) ?></span>
@@ -216,9 +216,11 @@ $totalCandidates = $db->count('users', 'user_type = "seeker"');
                           <a href="main.php?page=job_details&id=<?= (int)$job->id ?>" class="btn btn-sm btn-outline-primary">
                             <i class="bi bi-eye me-1"></i>Details
                           </a>
+                          <?php if (($_SESSION['user']['user_type'] ?? 'seeker') === 'seeker'): ?>
                           <a href="main.php?page=apply_job&id=<?= (int)$job->id ?>" class="btn btn-sm btn-primary">
                             <i class="bi bi-send me-1"></i>Apply
                           </a>
+                          <?php endif; ?>
                         </div>
                       </div>
                       
@@ -286,7 +288,13 @@ $totalCandidates = $db->count('users', 'user_type = "seeker"');
   border-radius: 6px;
   font-weight: 500;
 }
+.job-card .card-body > .d-flex { height: 100%; }
+.job-card .flex-grow-1 { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.job-card .flex-grow-1 > div { align-self: stretch; }
+.job-card { overflow-wrap: anywhere; }
+.job-description { flex-shrink: 0; }
 </style>
+
 
 <!-- How It Works -->
 <section id="how-it-works" class="py-5">

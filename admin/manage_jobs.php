@@ -1,314 +1,196 @@
 <?php
 // admin/manage_jobs.php
-
-// Start session only if not already started
 if (session_status() === PHP_SESSION_NONE) {
     session_name('JOB_PORTAL_ADMIN_SESSION');
     @session_start();
 }
-
-// Load required files
 require('../configs/configs.php');
 require_once('../autoload.php');
 
-// Ensure only admin can access
 if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header("Location: index.php");
+    header('Location: index.php');
     exit();
 }
 
 $db = Database::instantiate();
+if (empty($_SESSION['admin_jobs_csrf'])) {
+    $_SESSION['admin_jobs_csrf'] = bin2hex(random_bytes(32));
+}
 
-// Get filter parameters
-$filter_status = $_GET['status'] ?? '';
-$search_query = $_GET['search'] ?? '';
+$tabs    = ['' => 'All', 'Open' => 'Open', 'Closed' => 'Closed', 'Draft' => 'Drafts'];
+$status  = array_key_exists($_GET['status'] ?? '', $tabs) ? ($_GET['status'] ?? '') : '';
+$search  = trim($_GET['search'] ?? '');
+$perPage = 10;
 
-// Build WHERE clause
-$where = "";
+$url = function (array $over = []) use ($status, $search) {
+    $args = array_merge(['status' => $status, 'search' => $search, 'p' => 1], $over);
+    $args = array_filter($args, fn($v) => $v !== '' && $v !== 1);
+    return 'manage_jobs.php' . ($args ? '?' . http_build_query($args) : '');
+};
+
+// ---------- actions (POST + CSRF) ----------
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $jobId  = (int) ($_POST['job_id'] ?? 0);
+    $result = 'failed';
+    $job    = $db->select('jobs', 'id, status, deadline', 'id = ?', [$jobId]);
+    $job    = $job ? $job[0] : null;
+    $today  = (new DateTime('now', new DateTimeZone('Asia/Kathmandu')))->format('Y-m-d');
+
+    if (!hash_equals($_SESSION['admin_jobs_csrf'], $_POST['csrf'] ?? '')) {
+        $result = 'token';
+    } elseif (!$job) {
+        $result = 'missing';
+    } elseif (isset($_POST['delete_job'])) {
+        $result = $db->delete('jobs', 'id = ?', [$jobId]) ? 'deleted' : 'failed';
+    } elseif (isset($_POST['close_job']) && $job->status === 'Open') {
+        $result = $db->update('jobs', ['status' => 'Closed'], 'id = ?', [$jobId]) ? 'closed' : 'failed';
+    } elseif (isset($_POST['reopen_job']) && $job->status === 'Closed') {
+        // A closed job can only reopen while its deadline has not passed
+        $result = ($job->deadline && $job->deadline < $today)
+            ? 'expired'
+            : ($db->update('jobs', ['status' => 'Open'], 'id = ?', [$jobId]) ? 'reopened' : 'failed');
+    }
+    header('Location: ' . $url() . (strpos($url(), '?') === false ? '?' : '&') . 'result=' . $result);
+    exit();
+}
+
+// ---------- counts ----------
+$counts = ['' => 0, 'Open' => 0, 'Closed' => 0, 'Draft' => 0];
+foreach ($db->select('jobs', 'status, COUNT(*) AS n', '', [], 'GROUP BY status') ?: [] as $r) {
+    if (isset($counts[$r->status])) { $counts[$r->status] = (int) $r->n; }
+    $counts[''] += (int) $r->n;
+}
+
+// ---------- filtered list with pages ----------
+$where = [];
 $params = [];
+if ($status !== '') { $where[] = 'j.status = ?'; $params[] = $status; }
+if ($search !== '') { $where[] = '(j.title LIKE ? OR j.posted_by LIKE ?)'; array_push($params, "%$search%", "%$search%"); }
+$whereSql = implode(' AND ', $where);
+$from = 'jobs j LEFT JOIN job_categories c ON j.category_id = c.id';
 
-if (!empty($filter_status)) {
-    $where = "j.status = ?";
-    $params[] = $filter_status;
-}
+$total  = $db->count($from, $whereSql, $params);
+$pages  = max(1, (int) ceil($total / $perPage));
+$pageNo = min($pages, max(1, (int) ($_GET['p'] ?? 1)));
+$offset = ($pageNo - 1) * $perPage;
+$jobs   = $db->select(
+    $from,
+    'j.*, c.name AS category_name, (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id) AS applicant_count',
+    $whereSql, $params,
+    'ORDER BY j.posted_at DESC LIMIT ' . $perPage . ' OFFSET ' . $offset
+) ?: [];
 
-if (!empty($search_query)) {
-    if (!empty($where)) $where .= " AND ";
-    $where .= "(j.title LIKE ? OR j.posted_by LIKE ?)";
-    $params[] = "%$search_query%";
-    $params[] = "%$search_query%";
-}
+$flash = [
+    'deleted'  => ['success', 'Job deleted.'],
+    'closed'   => ['success', 'Job closed.'],
+    'reopened' => ['success', 'Job reopened.'],
+    'expired'  => ['warning', 'This job cannot be reopened because its deadline has passed. Ask the employer to set a new deadline.'],
+    'missing'  => ['warning', 'That job no longer exists.'],
+    'token'    => ['danger', 'Your session expired. Please try again.'],
+    'failed'   => ['danger', 'The action failed. If you were deleting, the job may still have applications linked to it.'],
+][$_GET['result'] ?? ''] ?? null;
 
-// Get all jobs with category names
-$jobs = $db->select(
-    "jobs j LEFT JOIN job_categories c ON j.category_id = c.id",
-    "j.*, c.name as category_name",
-    $where,
-    $params,
-    "ORDER BY j.posted_at DESC"
-);
+$pill = ['Open' => 'open', 'Closed' => 'closed', 'Draft' => 'draft'];
+$e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+$salary = function ($j) {
+    if (empty($j->salary) || !is_numeric($j->salary)) return 'Negotiable';
+    $text = 'Rs. ' . number_format((float) $j->salary);
+    return (!empty($j->salary_max) && is_numeric($j->salary_max)) ? $text . ' - ' . number_format((float) $j->salary_max) : $text;
+};
 
-// Get job counts for stats
-$totalJobs = $db->count("jobs");
-$openJobs = $db->count("jobs", "status = ?", ["Open"]);
-$closedJobs = $db->count("jobs", "status = ?", ["Closed"]);
-
-// Handle job actions
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    if (isset($_POST['delete_job'])) {
-        $jobId = $_POST['job_id'];
-        $db->delete("jobs", "id = ?", [$jobId]);
-        header("Location: manage_jobs.php?success=Job deleted successfully" . (!empty($filter_status) ? "&status=$filter_status" : "") . (!empty($search_query) ? "&search=$search_query" : ""));
-        exit();
-    }
-    
-    if (isset($_POST['update_status'])) {
-        $jobId = $_POST['job_id'];
-        $newStatus = $_POST['status'];
-        if (in_array($newStatus, ['Open', 'Closed'])) {
-            $db->update("jobs", ["status" => $newStatus], "id = ?", [$jobId]);
-            header("Location: manage_jobs.php?success=Job status updated" . (!empty($filter_status) ? "&status=$filter_status" : "") . (!empty($search_query) ? "&search=$search_query" : ""));
-            exit();
-        }
-    }
-}
-
-// Include header, navigation, and footer from layout folder
 require_once('layout/header.php');
 require_once('layout/navigation.php');
 ?>
 
+<style>
+.mj-tab { display: inline-block; padding: 7px 14px; border: 1px solid var(--ad-border); border-radius: 8px; background: #fff; color: var(--ad-text); text-decoration: none; font-size: .85rem; }
+.mj-tab.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+.mj-pill { padding: 3px 10px; border-radius: 6px; font-size: .75rem; font-weight: 600; }
+.mj-pill.open { background: #e7f8f1; color: #047857; }
+.mj-pill.closed { background: #f1f5f9; color: #475569; }
+.mj-pill.draft { background: #fef3c7; color: #92400e; }
+.mj-page { min-width: 34px; height: 34px; border: 1px solid var(--ad-border); border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--ad-text); text-decoration: none; font-size: .85rem; background: #fff; }
+.mj-page.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+</style>
+
 <div class="container-fluid p-4">
-    <!-- Header Section -->
-    <div class="row mb-4">
-        <div class="col-12">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <h2 class="mb-2 fw-bold">Job Management</h2>
-                    <p class="text-muted mb-0">Manage all job postings</p>
-                </div>
-                <a href="add_job.php" class="btn btn-primary">
-                    <i class="fas fa-plus me-2"></i>Add New Job
-                </a>
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+        <div>
+            <h1 class="h3 fw-bold mb-1">Job management</h1>
+            <p class="text-muted mb-0">All job postings across the platform.</p>
+        </div>
+        <a href="add_job.php" class="btn btn-primary"><i class="fas fa-plus me-2"></i>Add job</a>
+    </div>
+
+    <?php if ($flash): ?><div class="alert alert-<?= $flash[0] ?>"><?= $e($flash[1]) ?></div><?php endif; ?>
+
+    <div class="card p-3 mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="d-flex flex-wrap gap-2">
+                <?php foreach ($tabs as $key => $label): ?>
+                    <a class="mj-tab <?= $status === $key ? 'active' : '' ?>" href="<?= $e($url(['status' => $key, 'p' => 1])) ?>"><?= $label ?> (<?= $counts[$key] ?>)</a>
+                <?php endforeach; ?>
             </div>
+            <form method="get" class="d-flex gap-2">
+                <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= $e($status) ?>"><?php endif; ?>
+                <input type="search" name="search" class="form-control" placeholder="Search title or company" value="<?= $e($search) ?>">
+                <button class="btn btn-outline-primary" type="submit" aria-label="Search"><i class="fas fa-search"></i></button>
+                <?php if ($search !== ''): ?><a class="btn btn-outline-secondary" href="<?= $e($url(['search' => ''])) ?>">Clear</a><?php endif; ?>
+            </form>
         </div>
     </div>
 
-    <!-- Stats Cards -->
-    <div class="row mb-4 g-4">
-        <div class="col-md-4">
-            <div class="card dashboard-card border-0 bg-primary text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-briefcase"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Total Jobs</h6>
-                    <h3 class="mb-0 fw-bold"><?= $totalJobs ?></h3>
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 no-dt">
+                <thead><tr><th>Job</th><th>Location</th><th>Salary (NPR)</th><th>Applicants</th><th>Status</th><th>Posted</th><th class="text-end">Actions</th></tr></thead>
+                <tbody>
+                <?php if (!$jobs): ?>
+                    <tr><td colspan="7" class="text-center text-muted py-5">No jobs match these filters.</td></tr>
+                <?php endif; ?>
+                <?php foreach ($jobs as $j): ?>
+                    <tr>
+                        <td>
+                            <div class="fw-semibold"><?= $e($j->title) ?></div>
+                            <small class="text-muted"><?= $e($j->posted_by) ?> &middot; <?= $e($j->category_name ?? 'Uncategorized') ?></small>
+                        </td>
+                        <td><?= $e($j->location ?: 'Not set') ?></td>
+                        <td class="text-nowrap"><?= $e($salary($j)) ?></td>
+                        <td><?= (int) $j->applicant_count ?></td>
+                        <td>
+                            <span class="mj-pill <?= $pill[$j->status] ?? 'closed' ?>"><?= $e($j->status) ?></span>
+                            <?php if (!empty($j->deadline)): ?><div class="small text-muted">Due <?= date('M j, Y', strtotime($j->deadline)) ?></div><?php endif; ?>
+                        </td>
+                        <td class="text-nowrap"><?= date('M j, Y', strtotime($j->posted_at)) ?></td>
+                        <td class="text-end text-nowrap">
+                            <a class="btn btn-sm btn-outline-primary" href="view_job.php?id=<?= (int) $j->id ?>">View</a>
+                            <form method="post" class="d-inline">
+                                <input type="hidden" name="csrf" value="<?= $e($_SESSION['admin_jobs_csrf']) ?>">
+                                <input type="hidden" name="job_id" value="<?= (int) $j->id ?>">
+                                <?php if ($j->status === 'Open'): ?>
+                                    <button class="btn btn-sm btn-outline-secondary" name="close_job" value="1" onclick="return confirm('Close this job?')">Close</button>
+                                <?php elseif ($j->status === 'Closed'): ?>
+                                    <button class="btn btn-sm btn-outline-success" name="reopen_job" value="1">Reopen</button>
+                                <?php endif; ?>
+                                <button class="btn btn-sm btn-outline-danger" name="delete_job" value="1" onclick="return confirm('Delete this job? This cannot be undone.')">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-3 border-top">
+            <span class="small text-muted"><?= $total ? 'Showing ' . ($offset + 1) . '-' . ($offset + count($jobs)) . ' of ' . $total : 'No results' ?></span>
+            <?php if ($pages > 1): ?>
+                <div class="d-flex flex-wrap gap-1">
+                    <?php for ($i = 1; $i <= $pages; $i++): ?>
+                        <a class="mj-page <?= $i === $pageNo ? 'active' : '' ?>" href="<?= $e($url(['p' => $i])) ?>"><?= $i ?></a>
+                    <?php endfor; ?>
                 </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card dashboard-card border-0 bg-success text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-check-circle"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Open Jobs</h6>
-                    <h3 class="mb-0 fw-bold"><?= $openJobs ?></h3>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card dashboard-card border-0 bg-danger text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-times-circle"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Closed Jobs</h6>
-                    <h3 class="mb-0 fw-bold"><?= $closedJobs ?></h3>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Filters and Search -->
-   
-    <div class="card dashboard-card border-0 mb-4" style="overflow: visible; z-index: 100;">
-        <div class="card-body" style="position: relative; overflow: visible;">
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <form method="GET" class="d-flex">
-                        <input type="text" name="search" class="form-control me-2" placeholder="Search jobs..." 
-                               value="<?= htmlspecialchars($search_query) ?>">
-                        <button type="submit" class="btn btn-outline-primary">
-                            <i class="fas fa-search"></i>
-                        </button>
-                    </form>
-                </div>
-                <div class="col-md-6">
-                    <div class="d-flex gap-2 justify-content-md-end">
-                        <a href="manage_jobs.php" class="btn btn-outline-secondary">
-                            <i class="fas fa-sync"></i> Reset
-                        </a>
-                        <div class="dropdown" style="position: static;">
-                            <button class="btn btn-outline-primary dropdown-toggle" type="button" 
-                                    id="filterDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-                                <i class="fas fa-filter me-1"></i>Filter: <?= !empty($filter_status) ? $filter_status : 'All' ?>
-                            </button>
-                            <ul class="dropdown-menu" aria-labelledby="filterDropdown" style="position: absolute; left: auto; right: 0; transform: translateY(10px); z-index: 1000;">
-                                <li><a class="dropdown-item <?= empty($filter_status) ? 'active' : '' ?>" href="manage_jobs.php">All Jobs</a></li>
-                                <li><a class="dropdown-item <?= $filter_status === 'Open' ? 'active' : '' ?>" href="manage_jobs.php?status=Open">Open</a></li>
-                                <li><a class="dropdown-item <?= $filter_status === 'Closed' ? 'active' : '' ?>" href="manage_jobs.php?status=Closed">Closed</a></li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <!-- Success/Error Messages -->
-    <?php if (isset($_GET['success'])): ?>
-        <div class="alert alert-success alert-dismissible fade show mb-4" role="alert">
-            <i class="fas fa-check-circle me-2"></i>
-            <?= htmlspecialchars($_GET['success']) ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
-    <?php endif; ?>
-
-    <!-- Jobs Table -->
-    <div class="card dashboard-card border-0" style="position: relative; z-index: 1;">
-        <div class="card-header bg-white d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Jobs List</h5>
-            <span class="badge bg-primary"><?= count($jobs) ?> jobs</span>
-        </div>
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table admin-table table-hover mb-0" id="jobs-table">
-                    <thead>
-                        <tr>
-                            <th>Title</th>
-                            <th>Company</th>
-                            <th>Category</th>
-                            <th>Location</th>
-                            <th>Salary</th>
-                            <th>Status</th>
-                            <th>Posted</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (!empty($jobs) && is_array($jobs)): ?>
-                            <?php foreach ($jobs as $job): ?>
-                            <tr>
-                                <td><?= htmlspecialchars($job->title) ?></td>
-                                <td><?= htmlspecialchars($job->posted_by) ?></td>
-                                <td><?= htmlspecialchars($job->category_name ?? 'Uncategorized') ?></td>
-                                <td><?= htmlspecialchars($job->location) ?></td>
-                                <td>Rs. <?= number_format($job->salary) ?></td>
-                                <td>
-                                    <span class="status-badge badge-<?= $job->status == 'Open' ? 'success' : 'danger' ?>">
-                                        <?= htmlspecialchars($job->status) ?>
-                                    </span>
-                                </td>
-                                <td>
-                                    <div><?= date('M j, Y', strtotime($job->posted_at)) ?></div>
-                                    <small class="text-muted"><?= date('g:i A', strtotime($job->posted_at)) ?></small>
-                                </td>
-                                <td>
-                                    <div class="btn-group">
-                                        <a href="view_job.php?id=<?= $job->id ?>" class="btn btn-sm btn-outline-info">
-                                            <i class="fas fa-eye"></i>
-                                        </a>
-                                        <form method="POST" style="display:inline;" onsubmit="this.querySelector('select').disabled = true;">
-                                            <input type="hidden" name="job_id" value="<?= $job->id ?>">
-                                            <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
-                                                <option value="Open" <?= $job->status == 'Open' ? 'selected' : '' ?>>Open</option>
-                                                <option value="Closed" <?= $job->status == 'Closed' ? 'selected' : '' ?>>Closed</option>
-                                            </select>
-                                            <input type="hidden" name="update_status" value="1">
-                                        </form>
-                                        <form method="POST" style="display:inline;">
-                                            <input type="hidden" name="job_id" value="<?= $job->id ?>">
-                                            <button type="submit" name="delete_job" class="btn btn-sm btn-outline-danger" 
-                                                    onclick="return confirm('Are you sure you want to delete this job?')">
-                                                <i class="fas fa-trash"></i>
-                                            </button>
-                                        </form>
-                                    </div>
-                                </td>
-                            </tr>
-                            <?php endforeach; ?>
-                        <?php else: ?>
-                            <tr>
-                                <td colspan="8" class="text-center py-5">
-                                    <div class="py-4">
-                                        <i class="fas fa-briefcase fa-3x text-muted mb-3"></i>
-                                        <h5 class="text-muted">No jobs found</h5>
-                                        <p class="text-muted">Try adjusting your search or filter criteria</p>
-                                        <a href="manage_jobs.php" class="btn btn-outline-primary">
-                                            <i class="fas fa-sync me-2"></i>Reset Filters
-                                        </a>
-                                    </div>
-                                </td>
-                            </tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
+            <?php endif; ?>
         </div>
     </div>
 </div>
 
-<?php
-// Include footer from layout folder
-require_once('layout/footer.php');
-?>
-
-<script>
-// Initialize DataTables with custom settings
-$(document).ready(function() {
-    // Destroy existing DataTable instance if it exists
-    if ($.fn.DataTable.isDataTable('#jobs-table')) {
-        $('#jobs-table').DataTable().destroy();
-    }
-    
-    // Initialize DataTable
-    $('#jobs-table').DataTable({
-        responsive: true,
-        pageLength: 10,
-        language: {
-            search: "_INPUT_",
-            searchPlaceholder: "Search jobs..."
-        },
-        columnDefs: [
-            { orderable: false, targets: -1 } // Disable sorting on Actions column
-        ]
-    });
-});
-</script>
-<style>
-/* Fix for dropdown menu */
-.dropdown-menu {
-    z-index: 1000 !important;
-}
-
-/* Ensure dropdown container doesn't clip content */
-.card-body {
-    overflow: visible !important;
-}
-
-/* Make sure the dropdown has proper positioning context */
-.dropdown {
-    position: static;
-}
-
-/* Ensure the filter card has higher z-index than the jobs card */
-.dashboard-card.mb-4 {
-    z-index: 100;
-}
-
-/* Ensure the jobs card has lower z-index */
-.dashboard-card:not(.mb-4) {
-    z-index: 1;
-}
-</style>
+<?php require_once('layout/footer.php'); ?>

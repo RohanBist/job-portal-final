@@ -1,339 +1,175 @@
 <?php
 // admin/manage_users.php
-
-// Start session only if not already started
 if (session_status() === PHP_SESSION_NONE) {
     session_name('JOB_PORTAL_ADMIN_SESSION');
     @session_start();
 }
-
-// Load required files
 require('../configs/configs.php');
 require_once('../autoload.php');
 
-// Ensure only admin can access
 if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header("Location: index.php");
+    header('Location: index.php');
     exit();
 }
 
 $db = Database::instantiate();
-
-// Get filter parameters
-$filter_type = $_GET['type'] ?? '';
-$search_query = $_GET['search'] ?? '';
-
-// Build WHERE clause
-$where = "";
-$params = [];
-
-if (!empty($filter_type)) {
-    $where = "user_type = ?";
-    $params[] = $filter_type;
+if (empty($_SESSION['admin_users_csrf'])) {
+    $_SESSION['admin_users_csrf'] = bin2hex(random_bytes(32));
 }
 
-if (!empty($search_query)) {
-    if (!empty($where)) $where .= " AND ";
-    $where .= "(username LIKE ? OR email LIKE ?)";
-    $params[] = "%$search_query%";
-    $params[] = "%$search_query%";
-}
+$roles   = ['' => 'All', 'seeker' => 'Job seekers', 'employer' => 'Employers', 'admin' => 'Admins'];
+$type    = array_key_exists($_GET['type'] ?? '', $roles) ? ($_GET['type'] ?? '') : '';
+$search  = trim($_GET['search'] ?? '');
+$perPage = 10;
 
-// Get all users with filters
-$users = $db->select("users", "*", $where, $params, "ORDER BY created_at DESC");
+// Keeps the current filters in every link
+$url = function (array $over = []) use ($type, $search) {
+    $args = array_merge(['type' => $type, 'search' => $search, 'p' => 1], $over);
+    $args = array_filter($args, fn($v) => $v !== '' && $v !== 1);
+    return 'manage_users.php' . ($args ? '?' . http_build_query($args) : '');
+};
 
-// Get user counts for stats
-$totalUsers = $db->count("users");
-$employerCount = $db->count("users", "user_type = ?", ["employer"]);
-$seekerCount = $db->count("users", "user_type = ?", ["seeker"]);
-$adminCount = $db->count("users", "user_type = ?", ["admin"]);
-
-// Handle user actions
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    if (isset($_POST['delete_user'])) {
-        $userId = $_POST['user_id'];
-        $db->delete("users", "id = ?", [$userId]);
-        header("Location: manage_users.php?success=User deleted successfully" . (!empty($filter_type) ? "&type=$filter_type" : "") . (!empty($search_query) ? "&search=$search_query" : ""));
-        exit();
+// ---------- delete (POST + CSRF) ----------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_user'])) {
+    $target = (int) ($_POST['user_id'] ?? 0);
+    $result = 'failed';
+    if (!hash_equals($_SESSION['admin_users_csrf'], $_POST['csrf'] ?? '')) {
+        $result = 'token';
+    } elseif ($target === (int) ($_SESSION['admin_id'] ?? 0)) {
+        $result = 'self';
+    } elseif ($db->delete('users', 'id = ?', [$target])) {
+        $result = 'deleted';
     }
+    header('Location: ' . $url() . (strpos($url(), '?') === false ? '?' : '&') . 'result=' . $result);
+    exit();
 }
 
-// Include header, navigation, and footer from layout folder
+// ---------- counts ----------
+$counts = ['' => 0, 'seeker' => 0, 'employer' => 0, 'admin' => 0];
+foreach ($db->select('users', 'user_type, COUNT(*) AS n', '', [], 'GROUP BY user_type') ?: [] as $r) {
+    if (isset($counts[$r->user_type])) { $counts[$r->user_type] = (int) $r->n; }
+    $counts[''] += (int) $r->n;
+}
+
+// ---------- filtered list with pages ----------
+$where = [];
+$params = [];
+if ($type !== '')   { $where[] = 'user_type = ?'; $params[] = $type; }
+if ($search !== '') { $where[] = '(username LIKE ? OR email LIKE ?)'; array_push($params, "%$search%", "%$search%"); }
+$whereSql = implode(' AND ', $where);
+
+$total  = $db->count('users', $whereSql, $params);
+$pages  = max(1, (int) ceil($total / $perPage));
+$pageNo = min($pages, max(1, (int) ($_GET['p'] ?? 1)));
+$offset = ($pageNo - 1) * $perPage;
+$users  = $db->select('users', '*', $whereSql, $params, 'ORDER BY created_at DESC LIMIT ' . $perPage . ' OFFSET ' . $offset) ?: [];
+
+$flash = [
+    'deleted' => ['success', 'User deleted.'],
+    'self'    => ['warning', 'You cannot delete your own account.'],
+    'token'   => ['danger', 'Your session expired. Please try again.'],
+    'failed'  => ['danger', 'Could not delete this user. They may still have jobs or applications linked to them.'],
+][$_GET['result'] ?? ''] ?? null;
+
+$pill = ['seeker' => 'success', 'employer' => 'info', 'admin' => 'dark'];
+$e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+
 require_once('layout/header.php');
 require_once('layout/navigation.php');
 ?>
 
+<style>
+.mu-tab { display: inline-block; padding: 7px 14px; border: 1px solid var(--ad-border); border-radius: 8px; background: #fff; color: var(--ad-text); text-decoration: none; font-size: .85rem; }
+.mu-tab.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+.mu-avatar { width: 38px; height: 38px; border-radius: 50%; color: #fff; font-weight: 600; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.mu-pill { padding: 3px 10px; border-radius: 6px; font-size: .75rem; font-weight: 600; background: #f1f5f9; color: #475569; }
+.mu-pill.seeker { background: #e7f8f1; color: #047857; }
+.mu-pill.employer { background: #e0f2fe; color: #0369a1; }
+.mu-pill.admin { background: #e5e7eb; color: #111827; }
+.mu-page { min-width: 34px; height: 34px; border: 1px solid var(--ad-border); border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--ad-text); text-decoration: none; font-size: .85rem; background: #fff; }
+.mu-page.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+</style>
+
 <div class="container-fluid p-4">
-    <!-- Header Section -->
-    <div class="row mb-4">
-        <div class="col-12">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <h2 class="mb-2 fw-bold">User Management</h2>
-                    <p class="text-muted mb-0">Manage system users and permissions</p>
-                </div>
-                <a href="add_user.php" class="btn btn-primary">
-                    <i class="fas fa-user-plus me-2"></i>Add New User
-                </a>
-            </div>
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+        <div>
+            <h1 class="h3 fw-bold mb-1">User management</h1>
+            <p class="text-muted mb-0">Manage system users and their accounts.</p>
         </div>
+        <a href="add_user.php" class="btn btn-primary"><i class="fas fa-user-plus me-2"></i>Add user</a>
     </div>
 
-    <!-- Stats Cards -->
-    <div class="row mb-4 g-4">
-        <div class="col-md-3">
-            <div class="card dashboard-card border-0 bg-primary text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-users"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Total Users</h6>
-                    <h3 class="mb-0 fw-bold"><?= $totalUsers ?></h3>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card dashboard-card border-0 bg-success text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-user-graduate"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Job Seekers</h6>
-                    <h3 class="mb-0 fw-bold"><?= $seekerCount ?></h3>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card dashboard-card border-0 bg-info text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-building"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Employers</h6>
-                    <h3 class="mb-0 fw-bold"><?= $employerCount ?></h3>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card dashboard-card border-0 bg-dark text-white p-3">
-                <div class="card-body text-center">
-                    <div class="card-icon mb-2">
-                        <i class="fas fa-user-shield"></i>
-                    </div>
-                    <h6 class="card-title mb-1">Admins</h6>
-                    <h3 class="mb-0 fw-bold"><?= $adminCount ?></h3>
-                </div>
-            </div>
-        </div>
-    </div>
-
-     <!-- Filters and Search -->
-    <div class="card dashboard-card border-0 mb-4" style="overflow: visible; z-index: 100;">
-        <div class="card-body" style="position: relative; overflow: visible;">
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <form method="GET" class="d-flex">
-                        <input type="text" name="search" class="form-control me-2" placeholder="Search users..." 
-                               value="<?= htmlspecialchars($search_query) ?>">
-                        <button type="submit" class="btn btn-outline-primary">
-                            <i class="fas fa-search"></i>
-                        </button>
-                    </form>
-                </div>
-                <div class="col-md-6">
-                    <div class="d-flex gap-2 justify-content-md-end">
-                        <a href="manage_users.php" class="btn btn-outline-secondary">
-                            <i class="fas fa-sync"></i> Reset
-                        </a>
-                        <div class="dropdown" style="position: static;">
-                            <button class="btn btn-outline-primary dropdown-toggle" type="button" 
-                                    id="filterDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-                                <i class="fas fa-filter me-1"></i>Filter: <?= !empty($filter_type) ? ucfirst($filter_type) : 'All' ?>
-                            </button>
-                            <ul class="dropdown-menu" aria-labelledby="filterDropdown" style="position: absolute; left: auto; right: 0; transform: translateY(10px); z-index: 1000;">
-                                <li><a class="dropdown-item <?= empty($filter_type) ? 'active' : '' ?>" href="manage_users.php">All Users</a></li>
-                                <li><a class="dropdown-item <?= $filter_type === 'seeker' ? 'active' : '' ?>" href="manage_users.php?type=seeker">Job Seekers</a></li>
-                                <li><a class="dropdown-item <?= $filter_type === 'employer' ? 'active' : '' ?>" href="manage_users.php?type=employer">Employers</a></li>
-                                <li><a class="dropdown-item <?= $filter_type === 'admin' ? 'active' : '' ?>" href="manage_users.php?type=admin">Admins</a></li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Success/Error Messages -->
-    <?php if (isset($_GET['success'])): ?>
-        <div class="alert alert-success alert-dismissible fade show mb-4" role="alert">
-            <i class="fas fa-check-circle me-2"></i>
-            <?= htmlspecialchars($_GET['success']) ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
+    <?php if ($flash): ?>
+        <div class="alert alert-<?= $flash[0] ?>"><?= $e($flash[1]) ?></div>
     <?php endif; ?>
 
-    <!-- Users Table -->
-   <div class="card dashboard-card border-0" style="position: relative; z-index: 1;">
-        <div class="card-header bg-white d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Users List</h5>
-            <span class="badge bg-primary"><?= count($users) ?> users</span>
-        </div>
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table admin-table table-hover mb-0" id="users-table">
-                    <thead>
-                        <tr>
-                            <th>User</th>
-                            <th>Contact</th>
-                            <th>Type</th>
-                            <th>Joined</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (!empty($users)): ?>
-                            <?php foreach ($users as $user): ?>
-                            <?php
-                                // Handle empty user_type
-                                $userType = !empty($user->user_type) ? $user->user_type : 'unknown';
-                                $badgeClass = $userType == 'admin' ? 'dark' : ($userType == 'employer' ? 'info' : ($userType == 'seeker' ? 'success' : 'secondary'));
-                                $iconClass = $userType == 'admin' ? 'user-shield' : ($userType == 'employer' ? 'building' : ($userType == 'seeker' ? 'user' : 'question'));
-                            ?>
-                            <tr>
-                                <td>
-                                    <div class="d-flex align-items-center">
-                                        <div class="avatar me-3">
-                                            <div class="bg-<?= $badgeClass ?> 
-                                                rounded-circle d-flex align-items-center justify-content-center"
-                                                style="width: 40px; height: 40px;">
-                                                <span class="text-white fw-bold">
-                                                    <?= strtoupper(substr($user->username, 0, 1)) ?>
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <h6 class="mb-0"><?= htmlspecialchars($user->username) ?></h6>
-                                            <small class="text-muted">ID: <?= $user->id ?></small>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td>
-                                    <div>
-                                        <div><?= htmlspecialchars($user->email) ?></div>
-                                        <small class="text-muted">Last login: Recently</small>
-                                    </div>
-                                </td>
-                                <td>
-                                    <span class="status-badge badge-<?= $badgeClass ?>">
-                                        <i class="fas fa-<?= $iconClass ?> me-1"></i>
-                                        <?= ucfirst($userType) ?>
-                                    </span>
-                                </td>
-                                <td>
-                                    <div>
-                                        <div><?= date('M j, Y', strtotime($user->created_at)) ?></div>
-                                        <small class="text-muted"><?= date('g:i A', strtotime($user->created_at)) ?></small>
-                                    </div>
-                                </td>
-                                <td>
-                                    <div class="btn-group">
-                                        <button class="btn btn-sm btn-outline-primary dropdown-toggle" 
-                                                type="button" data-bs-toggle="dropdown">
-                                            <i class="fas fa-cog"></i>
-                                        </button>
-                                        <ul class="dropdown-menu">
-                                            <li>
-                                                <a class="dropdown-item" href="edit_user.php?id=<?= $user->id ?>">
-                                                    <i class="fas fa-edit me-2"></i>Edit User
-                                                </a>
-                                            </li>
-                                            
-                                            <li><hr class="dropdown-divider"></li>
-                                            <li>
-                                                <form method="POST" class="d-inline">
-                                                    <input type="hidden" name="user_id" value="<?= $user->id ?>">
-                                                    <button type="submit" name="delete_user" class="dropdown-item text-danger" 
-                                                            onclick="return confirm('Are you sure you want to delete this user? This action cannot be undone.')">
-                                                        <i class="fas fa-trash me-2"></i>Delete User
-                                                    </button>
-                                                </form>
-                                            </li>
-                                        </ul>
-                                    </div>
-                                </td>
-                            </tr>
-                            <?php endforeach; ?>
-                        <?php else: ?>
-                            <tr>
-                                <td colspan="5" class="text-center py-5">
-                                    <div class="py-4">
-                                        <i class="fas fa-users fa-3x text-muted mb-3"></i>
-                                        <h5 class="text-muted">No users found</h5>
-                                        <p class="text-muted">Try adjusting your search or filter criteria</p>
-                                        <a href="manage_users.php" class="btn btn-outline-primary">
-                                            <i class="fas fa-sync me-2"></i>Reset Filters
-                                        </a>
-                                    </div>
-                                </td>
-                            </tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
+    <div class="card p-3 mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="d-flex flex-wrap gap-2">
+                <?php foreach ($roles as $key => $label): ?>
+                    <a class="mu-tab <?= $type === $key ? 'active' : '' ?>" href="<?= $e($url(['type' => $key, 'p' => 1])) ?>"><?= $label ?> (<?= $counts[$key] ?>)</a>
+                <?php endforeach; ?>
             </div>
+            <form method="get" class="d-flex gap-2">
+                <?php if ($type !== ''): ?><input type="hidden" name="type" value="<?= $e($type) ?>"><?php endif; ?>
+                <input type="search" name="search" class="form-control" placeholder="Search name or email" value="<?= $e($search) ?>">
+                <button class="btn btn-outline-primary" type="submit" aria-label="Search"><i class="fas fa-search"></i></button>
+                <?php if ($search !== ''): ?><a class="btn btn-outline-secondary" href="<?= $e($url(['search' => ''])) ?>">Clear</a><?php endif; ?>
+            </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 no-dt">
+                <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Joined</th><th class="text-end">Actions</th></tr></thead>
+                <tbody>
+                <?php if (!$users): ?>
+                    <tr><td colspan="5" class="text-center text-muted py-5">No users match these filters.</td></tr>
+                <?php endif; ?>
+                <?php foreach ($users as $u):
+                    $role = $u->user_type ?: 'unknown';
+                    $isMe = (int) $u->id === (int) ($_SESSION['admin_id'] ?? 0);
+                ?>
+                    <tr>
+                        <td>
+                            <div class="d-flex align-items-center gap-3">
+                                <div class="mu-avatar bg-<?= $pill[$role] ?? 'secondary' ?>"><?= $e(mb_strtoupper(mb_substr($u->username, 0, 1))) ?></div>
+                                <div>
+                                    <div class="fw-semibold"><?= $e($u->username) ?><?= $isMe ? ' <span class="text-muted small">(you)</span>' : '' ?></div>
+                                    <small class="text-muted">ID <?= (int) $u->id ?></small>
+                                </div>
+                            </div>
+                        </td>
+                        <td><?= $e($u->email) ?></td>
+                        <td><span class="mu-pill <?= $e($role) ?>"><?= $e(ucfirst($role)) ?></span></td>
+                        <td class="text-nowrap"><?= date('M j, Y', strtotime($u->created_at)) ?></td>
+                        <td class="text-end text-nowrap">
+                            <a class="btn btn-sm btn-outline-primary" href="edit_user.php?id=<?= (int) $u->id ?>">Edit</a>
+                            <?php if (!$isMe): ?>
+                                <form method="post" class="d-inline" onsubmit="return confirm('Delete this user? This cannot be undone.')">
+                                    <input type="hidden" name="csrf" value="<?= $e($_SESSION['admin_users_csrf']) ?>">
+                                    <input type="hidden" name="user_id" value="<?= (int) $u->id ?>">
+                                    <button type="submit" name="delete_user" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-3 border-top">
+            <span class="small text-muted"><?= $total ? 'Showing ' . ($offset + 1) . '-' . ($offset + count($users)) . ' of ' . $total : 'No results' ?></span>
+            <?php if ($pages > 1): ?>
+                <div class="d-flex flex-wrap gap-1">
+                    <?php for ($i = 1; $i <= $pages; $i++): ?>
+                        <a class="mu-page <?= $i === $pageNo ? 'active' : '' ?>" href="<?= $e($url(['p' => $i])) ?>"><?= $i ?></a>
+                    <?php endfor; ?>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 </div>
 
-<?php
-// Include footer from layout folder
-require_once('layout/footer.php');
-?>
-
-<script>
-$(document).ready(function() {
-    // Destroy existing DataTable instance if it exists
-    if ($.fn.DataTable.isDataTable('#users-table')) {
-        $('#users-table').DataTable().destroy();
-    }
-    
-    // Initialize DataTable
-    $('#users-table').DataTable({
-        responsive: true,
-        pageLength: 10,
-        language: {
-            search: "_INPUT_",
-            searchPlaceholder: "Search users..."
-        },
-        columnDefs: [
-            { orderable: false, targets: -1 } // Disable sorting on Actions column
-        ]
-    });
-});
-</script>
-
-<style>
-/* Fix for dropdown menu */
-.dropdown-menu {
-    z-index: 1000 !important;
-}
-
-/* Ensure dropdown container doesn't clip content */
-.card-body {
-    overflow: visible !important;
-}
-
-/* Make sure the dropdown has proper positioning context */
-.dropdown {
-    position: static;
-}
-
-/* Ensure the filter card has higher z-index than the users card */
-.dashboard-card.mb-4 {
-    z-index: 100;
-}
-
-/* Ensure the users card has lower z-index */
-.dashboard-card:not(.mb-4) {
-    z-index: 1;
-}
-</style>
+<?php require_once('layout/footer.php'); ?>

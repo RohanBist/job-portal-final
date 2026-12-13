@@ -1,287 +1,211 @@
 <?php
-//if (session_status() === PHP_SESSION_NONE) session_start();
+// frontend/view-applicants.php  -  review applicants for one job
+// (rendered inside layout/employer-shell-header.php)
 require_once $root . 'configs/configs.php';
 require_once $root . 'autoload.php';
 require_once $root . 'helpers/resume_categories.php';
 require_once $root . 'helpers/job_match.php';
+require_once $root . 'helpers/job_rules.php';
 
-// Only employers allowed
 if (!isset($_SESSION['user']) || $_SESSION['user']['user_type'] !== 'employer') {
-    header("Location: main.php?page=login");
+    header('Location: main.php?page=login');
     exit();
 }
 
-// Validate job_id
-if (!isset($_GET['job_id']) || !is_numeric($_GET['job_id'])) {
-    die("Invalid request.");
+$db     = Database::instantiate();
+$job_id = (int) ($_GET['job_id'] ?? 0);
+$found  = $db->select('jobs', '*', 'id = ? AND employer_id = ?', [$job_id, (int) $_SESSION['user']['id']]);
+if (!$found) {
+    echo '<div class="alert alert-danger">Job not found. <a href="main.php?page=manage-jobs" class="alert-link">Back to Manage jobs</a></div>';
+    return;
 }
-$job_id = (int) $_GET['job_id'];
+$job = $found[0];
 
-$db = Database::instantiate();
+// Filter tabs and pages
+$tabs = ['' => 'All', 'Pending' => 'Under review', 'Approved' => 'Approved', 'Interview Scheduled' => 'Interview', 'Declined' => 'Declined', 'Withdrawn' => 'Withdrawn'];
+$filter = array_key_exists($_GET['filter'] ?? '', $tabs) ? ($_GET['filter'] ?? '') : '';
 
-// Get job info
-$jobResult = $db->select("jobs", "*", "id = ?", [$job_id]);
-$job = (is_array($jobResult) && count($jobResult) > 0) ? $jobResult[0] : null;
-
-if (!$job || $job->employer_id != $_SESSION['user']['id']) {
-    die("Unauthorized access.");
+$counts = ['' => 0];
+foreach ($db->select('applications', 'status, COUNT(*) AS n', 'job_id = ?', [$job_id], 'GROUP BY status') ?: [] as $c) {
+    $counts[$c->status] = (int) $c->n;
+    $counts[''] += (int) $c->n;
 }
 
-// Get applications for this job
+$perPage = 6;
+$total   = $counts[$filter] ?? 0;
+$pages   = max(1, (int) ceil($total / $perPage));
+$pageNo  = min($pages, max(1, (int) ($_GET['p'] ?? 1)));
+$offset  = ($pageNo - 1) * $perPage;
+
+$where  = 'a.job_id = ?';
+$params = [$job_id];
+if ($filter !== '') { $where .= ' AND a.status = ?'; $params[] = $filter; }
+
 $applications = $db->select(
-    "applications a JOIN users u ON a.user_id = u.id",
-    "a.*, u.username, u.email",
-    "a.job_id = ?",
-    [$job_id],
-    "ORDER BY a.applied_at DESC"
-);
-if (!is_array($applications)) {
-    $applications = [];
-}
+    'applications a JOIN users u ON a.user_id = u.id LEFT JOIN seeker_profiles sp ON sp.user_id = u.id',
+    "a.*, u.email, COALESCE(NULLIF(sp.full_name, ''), u.username) AS applicant",
+    $where, $params,
+    'ORDER BY a.applied_at DESC LIMIT ' . $perPage . ' OFFSET ' . $offset
+) ?: [];
 
-// Define CV directory
-define('CV_UPLOAD_DIR', $root . 'uploads/cvs/');
-
-// CSRF token for the review forms
 if (empty($_SESSION['review_csrf'])) {
     $_SESSION['review_csrf'] = bin2hex(random_bytes(32));
 }
 $csrf = $_SESSION['review_csrf'];
 
 $allCategories = resume_categories();
-$levelBadge = ['High' => 'success', 'Medium' => 'warning text-dark', 'Low' => 'secondary'];
-$statusBadge = ['Approved' => 'success', 'Declined' => 'danger', 'Interview Scheduled' => 'info text-dark'];
+$statusClass = ['Pending' => 'pending', 'Approved' => 'approved', 'Interview Scheduled' => 'interview', 'Declined' => 'declined', 'Withdrawn' => 'declined'];
+$flash = [
+    'approved' => 'Application approved.', 'declined' => 'Application declined.',
+    'interview_scheduled' => 'Interview scheduled.', 'category_saved' => 'Category review saved.',
+][$_GET['status'] ?? ''] ?? null;
+
+$e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+$url = fn($f, $p = 1) => $e('main.php?' . http_build_query(['page' => 'view-applicants', 'job_id' => $job_id, 'filter' => $f, 'p' => $p]));
 ?>
-
-<div class="container py-5">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h3>Applicants for: <?= htmlspecialchars($job->title) ?></h3>
-        <p class="text-muted">Vacancies: <?= (int)$job->vacancies ?> | Filled: <?= job_filled_count($db, $job->id) ?></p>
-        <a href="main.php?page=employer-dashboard" class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-left"></i> Back to Dashboard
-        </a>
-    </div>
-
-    <?php if (isset($_GET['status'])): ?>
-        <?php if ($_GET['status'] === 'approved'): ?>
-            <div class="alert alert-success">Application approved successfully!</div>
-        <?php elseif ($_GET['status'] === 'declined'): ?>
-            <div class="alert alert-info">Application declined.</div>
-        <?php elseif ($_GET['status'] === 'interview_scheduled'): ?>
-            <div class="alert alert-success">Interview scheduled successfully!</div>
-        <?php elseif ($_GET['status'] === 'category_saved'): ?>
-            <div class="alert alert-success">Category review saved.</div>
-        <?php endif; ?>
-    <?php endif; ?>
-
-    <?php if ($applications): ?>
-        <div class="table-responsive mt-4">
-            <table class="table table-hover align-middle">
-                <thead class="table-dark">
-                    <tr>
-                        <th>Name</th>
-                        <th>Email</th>
-                        <th>Cover Letter</th>
-                        <th>CV</th>
-                        <th>Suggested Category</th>
-                        <th>Status</th>
-                        <th>Applied At</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($applications as $app): ?>
-                        <tr>
-                            <td><?= htmlspecialchars($app->username) ?></td>
-                            <td><?= htmlspecialchars($app->email) ?></td>
-                            <td>
-                                <?php if (!empty($app->cover_letter)): ?>
-                                    <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#coverLetterModal<?= $app->id ?>">
-                                        View Cover Letter
-                                    </button>
-
-                                    <!-- Cover Letter Modal -->
-                                    <div class="modal fade" id="coverLetterModal<?= $app->id ?>" tabindex="-1">
-                                        <div class="modal-dialog modal-lg">
-                                            <div class="modal-content">
-                                                <div class="modal-header">
-                                                    <h5 class="modal-title">Cover Letter - <?= htmlspecialchars($app->username) ?></h5>
-                                                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                                </div>
-                                                <div class="modal-body">
-                                                    <?= nl2br(htmlspecialchars($app->cover_letter)) ?>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                <?php else: ?>
-                                    <span class="text-muted">No cover letter</span>
-                                <?php endif; ?>
-                            </td>
-                            <td>
-                                <?php if (!empty($app->cv_filename)): ?>
-                                    <a href="main.php?page=download-cv&filename=<?= urlencode($app->cv_filename) ?>&application_id=<?= $app->id ?>" class="btn btn-sm btn-outline-success">
-                                        View CV
-                                    </a>
-                                <?php else: ?>
-                                    <span class="text-muted">No CV</span>
-                                <?php endif; ?>
-                            </td>
-
-                            <!-- Suggested category (resume classification) -->
-                            <td style="min-width: 210px;">
-                                <?php if (!empty($app->predicted_category)): ?>
-                                    <?php
-                                    $level = in_array($app->match_level ?? '', ['High', 'Medium', 'Low'], true)
-                                        ? $app->match_level : 'Low';
-
-                                    $topList = json_decode($app->top_predictions ?? '[]', true);
-                                    if (!is_array($topList)) {
-                                        $topList = [];
-                                    }
-                                    $topLabels = [];
-                                    foreach ($topList as $t) {
-                                        if (is_array($t) && isset($t['category'])
-                                            && in_array($t['category'], $allCategories, true)) {
-                                            $topLabels[] = $t['category'];
-                                        }
-                                    }
-                                    $otherLabels = array_values(array_diff($allCategories, $topLabels));
-
-                                    $confirmed = $app->confirmed_category ?? null;
-                                    $selectedLabel = $confirmed ?: $app->predicted_category;
-                                    ?>
-                                    <div>
-                                        <strong><?= htmlspecialchars(pretty_category($app->predicted_category)) ?></strong>
-                                        <span class="badge bg-<?= $levelBadge[$level] ?>"><?= $level ?> match</span>
-                                        <?php
-$flag = $app->job_match ?? null;
-if ($confirmed) {
-    // The employer reviewed the category, so judge the match on their choice
-    $flag = compute_job_match($db, $confirmed, 'High', $job->category_id);
-}
-?>
-<?php if ($flag): ?>
-    <div class="mt-1"><?= job_match_badge($flag) ?></div>
-<?php endif; ?>
-                                    </div>
-
-                                    <?php if ($confirmed): ?>
-                                        <?php if ($confirmed === $app->predicted_category): ?>
-                                            <div class="small text-success">Confirmed</div>
-                                        <?php else: ?>
-                                            <div class="small text-primary">Changed to: <?= htmlspecialchars(pretty_category($confirmed)) ?></div>
-                                        <?php endif; ?>
-                                    <?php endif; ?>
-
-                                    <button type="button" class="btn btn-sm btn-outline-secondary mt-1" data-bs-toggle="modal" data-bs-target="#reviewModal<?= $app->id ?>">
-                                        Review
-                                    </button>
-
-                                    <!-- Review Modal -->
-                                    <div class="modal fade" id="reviewModal<?= $app->id ?>" tabindex="-1">
-                                        <div class="modal-dialog">
-                                            <div class="modal-content">
-                                                <form method="post" action="main.php?page=confirm-category">
-                                                    <div class="modal-header">
-                                                        <h5 class="modal-title">Review category - <?= htmlspecialchars($app->username) ?></h5>
-                                                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                                    </div>
-                                                    <div class="modal-body">
-                                                        <p class="small text-muted mb-3">
-                                                            The system suggests a category from the CV text. It is only a
-                                                            suggestion to help screening and does not decide the application.
-                                                        </p>
-
-                                                        <p class="mb-1"><strong>Match level:</strong>
-                                                            <span class="badge bg-<?= $levelBadge[$level] ?>"><?= $level ?></span>
-                                                        </p>
-
-                                                        <?php if ($topLabels): ?>
-                                                            <p class="mb-1"><strong>Top suggestions:</strong></p>
-                                                            <ol class="mb-3">
-                                                                <?php foreach ($topLabels as $label): ?>
-                                                                    <li><?= htmlspecialchars(pretty_category($label)) ?></li>
-                                                                <?php endforeach; ?>
-                                                            </ol>
-                                                        <?php endif; ?>
-
-                                                        <label class="form-label" for="newCategory<?= $app->id ?>"><strong>Category to use</strong></label>
-                                                        <select class="form-select" name="new_category" id="newCategory<?= $app->id ?>">
-                                                            <?php if ($topLabels): ?>
-                                                                <optgroup label="Model suggestions">
-                                                                    <?php foreach ($topLabels as $label): ?>
-                                                                        <option value="<?= htmlspecialchars($label) ?>" <?= $label === $selectedLabel ? 'selected' : '' ?>>
-                                                                            <?= htmlspecialchars(pretty_category($label)) ?>
-                                                                        </option>
-                                                                    <?php endforeach; ?>
-                                                                </optgroup>
-                                                            <?php endif; ?>
-                                                            <optgroup label="Other categories">
-                                                                <?php foreach ($otherLabels as $label): ?>
-                                                                    <option value="<?= htmlspecialchars($label) ?>" <?= $label === $selectedLabel ? 'selected' : '' ?>>
-                                                                        <?= htmlspecialchars(pretty_category($label)) ?>
-                                                                    </option>
-                                                                <?php endforeach; ?>
-                                                            </optgroup>
-                                                        </select>
-
-                                                        <input type="hidden" name="application_id" value="<?= (int) $app->id ?>">
-                                                        <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
-                                                    </div>
-                                                    <div class="modal-footer">
-                                                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                                                        <button type="submit" name="action" value="confirm" class="btn btn-success">
-                                                            Confirm suggestion
-                                                        </button>
-                                                        <button type="submit" name="action" value="override" class="btn btn-primary">
-                                                            Use selected category
-                                                        </button>
-                                                    </div>
-                                                </form>
-                                            </div>
-                                        </div>
-                                    </div>
-                                <?php else: ?>
-                                    <span class="text-muted">Not available</span>
-                                <?php endif; ?>
-                            </td>
-
-                            <td>
-                                <span class="badge bg-<?= $statusBadge[$app->status] ?? 'warning' ?>">
-                                    <?= htmlspecialchars($app->status) ?>
-                                </span>
-                            </td>
-                            <td><?= date("F j, Y", strtotime($app->applied_at)) ?></td>
-                            <td>
-                                <?php if ($app->status === 'Pending'): ?>
-                                    <a href="main.php?page=approve-applicant&id=<?= $app->id ?>&job_id=<?= $job_id ?>" class="btn btn-success btn-sm">Approve</a>
-                                    <a href="main.php?page=decline-applicant&id=<?= $app->id ?>&job_id=<?= $job_id ?>" class="btn btn-danger btn-sm">Decline</a>
-                                <?php elseif ($app->status === 'Approved'): ?>
-                                    <a href="main.php?page=schedule-interview&id=<?= $app->id ?>" class="btn btn-info btn-sm">Schedule Interview</a>
-                                <?php else: ?>
-                                    <span class="text-muted">Processed</span>
-                                <?php endif; ?>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-    <?php else: ?>
-        <div class="alert alert-info">No applicants yet.</div>
-    <?php endif; ?>
-</div>
-
-<!-- Bootstrap JS (needed for modals) -->
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
 <style>
-.badge {
-    font-size: 0.85em;
-}
-.btn-sm {
-    padding: 0.25rem 0.5rem;
-    font-size: 0.75rem;
-}
+.va-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.va-tab, .va-page { border: 1px solid var(--sk-border); border-radius: 8px; padding: 7px 14px; background: #fff; color: var(--sk-text); text-decoration: none; font-size: .85rem; }
+.va-tab.active, .va-page.active { background: var(--sk-primary); border-color: var(--sk-primary); color: #fff; }
+.va-card { margin-bottom: 16px; }
+.va-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.va-match { background: #f8f9fb; border-radius: 10px; padding: 12px 16px; margin: 16px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: .86rem; }
+.va-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.va-actions .va-end { margin-left: auto; display: flex; gap: 8px; }
 </style>
+
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+    <div>
+        <h1 class="sk-h1"><?= $e($job->title) ?></h1>
+        <p class="sk-sub"><?= job_filled_count($db, $job->id) ?> of <?= (int) $job->vacancies ?> vacancies filled</p>
+    </div>
+    <a href="main.php?page=manage-jobs" class="btn btn-outline-secondary">Back to Manage jobs</a>
+</div>
+
+<?php if ($flash): ?><div class="alert alert-success"><?= $e($flash) ?></div><?php endif; ?>
+
+<nav class="va-tabs" aria-label="Filter by status">
+    <?php foreach ($tabs as $key => $label): ?>
+        <a class="va-tab <?= $filter === $key ? 'active' : '' ?>" href="<?= $url($key) ?>"><?= $label ?> (<?= $counts[$key] ?? 0 ?>)</a>
+    <?php endforeach; ?>
+</nav>
+
+<?php if (!$applications): ?>
+    <div class="sk-card text-center text-muted py-5">No applicants here yet.</div>
+<?php endif; ?>
+
+<?php foreach ($applications as $app):
+    $id = (int) $app->id;
+    $predicted = $app->predicted_category ?? '';
+    $confirmed = $app->confirmed_category ?? null;
+    $level = in_array($app->match_level ?? '', ['High', 'Medium', 'Low'], true) ? $app->match_level : 'Low';
+    $flag = $confirmed ? compute_job_match($db, $confirmed, 'High', $job->category_id) : ($app->job_match ?? null);
+    $topLabels = [];
+    foreach (json_decode($app->top_predictions ?? '[]', true) ?: [] as $t) {
+        if (isset($t['category']) && in_array($t['category'], $allCategories, true)) $topLabels[] = $t['category'];
+    }
+?>
+    <div class="sk-card va-card">
+        <div class="va-top">
+            <div>
+                <h2 class="h6 fw-bold mb-1"><?= $e($app->applicant) ?></h2>
+                <div class="small text-muted"><?= $e($app->email) ?>, applied <?= date('M j, Y', strtotime($app->applied_at)) ?></div>
+            </div>
+            <span class="sk-status <?= $statusClass[$app->status] ?? 'pending' ?>"><?= $e($tabs[$app->status] ?? $app->status) ?></span>
+        </div>
+
+        <div class="va-match">
+            <?php if ($predicted): ?>
+                <span>Suggested category: <strong><?= $e(pretty_category($predicted)) ?></strong> (<?= $level ?> confidence)</span>
+                <?php if ($flag) echo job_match_badge($flag); ?>
+                <?php if ($confirmed): ?>
+                    <span class="text-primary"><?= $confirmed === $predicted ? 'Confirmed by you' : 'Changed to ' . $e(pretty_category($confirmed)) ?></span>
+                <?php endif; ?>
+                <button type="button" class="btn btn-sm btn-link ms-auto" data-bs-toggle="modal" data-bs-target="#review<?= $id ?>">Review category</button>
+            <?php else: ?>
+                <span class="text-muted">No category suggestion for this CV.</span>
+            <?php endif; ?>
+        </div>
+
+        <div class="va-actions">
+            <?php if (!empty($app->cv_filename)): ?>
+                <a class="btn btn-sm btn-outline-primary" href="main.php?page=download-cv&filename=<?= urlencode($app->cv_filename) ?>&application_id=<?= $id ?>">View CV</a>
+            <?php endif; ?>
+            <?php if (!empty($app->cover_letter)): ?>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#cover<?= $id ?>">Cover letter</button>
+            <?php endif; ?>
+            <div class="va-end">
+                <?php if ($app->status === 'Pending'): ?>
+                    <a class="btn btn-sm btn-outline-danger" href="main.php?page=decline-applicant&id=<?= $id ?>&job_id=<?= $job_id ?>" onclick="return confirm('Decline this application?')">Decline</a>
+                    <a class="btn btn-sm btn-success" href="main.php?page=approve-applicant&id=<?= $id ?>&job_id=<?= $job_id ?>">Approve</a>
+                <?php elseif ($app->status === 'Approved'): ?>
+                    <a class="btn btn-sm btn-primary" href="main.php?page=schedule-interview&id=<?= $id ?>">Schedule interview</a>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
+    <?php if (!empty($app->cover_letter)): ?>
+        <div class="modal fade" id="cover<?= $id ?>" tabindex="-1">
+            <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Cover letter from <?= $e($app->applicant) ?></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body"><?= nl2br($e($app->cover_letter)) ?></div>
+            </div></div>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($predicted): ?>
+        <div class="modal fade" id="review<?= $id ?>" tabindex="-1">
+            <div class="modal-dialog"><form class="modal-content" method="post" action="main.php?page=confirm-category">
+                <div class="modal-header">
+                    <h5 class="modal-title">Review category</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">This is only a suggestion from the CV text. It does not decide the application.</p>
+                    <label class="form-label" for="cat<?= $id ?>">Category to use</label>
+                    <select class="form-select" name="new_category" id="cat<?= $id ?>">
+                        <?php foreach (['Model suggestions' => $topLabels, 'Other categories' => array_diff($allCategories, $topLabels)] as $group => $list): ?>
+                            <optgroup label="<?= $group ?>">
+                                <?php foreach ($list as $label): ?>
+                                    <option value="<?= $e($label) ?>" <?= $label === ($confirmed ?: $predicted) ? 'selected' : '' ?>><?= $e(pretty_category($label)) ?></option>
+                                <?php endforeach; ?>
+                            </optgroup>
+                        <?php endforeach; ?>
+                    </select>
+                    <input type="hidden" name="application_id" value="<?= $id ?>">
+                    <input type="hidden" name="csrf" value="<?= $e($csrf) ?>">
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" name="action" value="confirm" class="btn btn-outline-success">Confirm suggestion</button>
+                    <button type="submit" name="action" value="override" class="btn btn-primary">Use selected category</button>
+                </div>
+            </form></div>
+        </div>
+    <?php endif; ?>
+<?php endforeach; ?>
+
+<?php if ($pages > 1): ?>
+    <nav class="d-flex justify-content-between align-items-center flex-wrap gap-2" aria-label="Pages">
+        <span class="small text-muted">Showing <?= $offset + 1 ?>-<?= $offset + count($applications) ?> of <?= $total ?></span>
+        <div class="d-flex flex-wrap gap-1">
+            <?php for ($i = 1; $i <= $pages; $i++): ?>
+                <a class="va-page <?= $i === $pageNo ? 'active' : '' ?>" href="<?= $url($filter, $i) ?>"><?= $i ?></a>
+            <?php endfor; ?>
+        </div>
+    </nav>
+<?php endif; ?>
+
+<script>
+// Load Bootstrap JS only if the layout has not already loaded it (needed for the pop-ups)
+window.addEventListener('load', function () {
+    if (window.bootstrap) return;
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js';
+    document.body.appendChild(s);
+});
+</script>
