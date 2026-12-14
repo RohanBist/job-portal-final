@@ -12,8 +12,8 @@ $db = Database::instantiate();
 
 // Fetch job categories with job counts
 $categories = $db->select(
-    "job_categories c 
-     LEFT JOIN jobs j ON c.id = j.category_id",
+   "job_categories c
+ LEFT JOIN jobs j ON c.id = j.category_id AND j.status = 'Open' AND (j.deadline IS NULL OR j.deadline >= CURDATE())",
     "c.*, COUNT(j.id) as job_count",
     "",
     [],
@@ -24,9 +24,25 @@ $categories = $db->select(
 $featured = $db->select('jobs', '*', "status = 'Open'", [], 'ORDER BY posted_at DESC LIMIT 4');
 
 // Get total stats
-$totalJobs = $db->count('jobs');
-$totalCompanies = $db->count('jobs', 'DISTINCT employer_id');
-$totalCandidates = $db->count('users', 'user_type = "seeker"');
+$today = (new DateTime('now', new DateTimeZone('Asia/Kathmandu')))->format('Y-m-d');
+$weekAgo = date('Y-m-d H:i:s', strtotime('-7 days'));
+
+// Open jobs whose deadline has not passed
+$r = $db->select('jobs', 'COUNT(*) AS n', "status = 'Open' AND (deadline IS NULL OR deadline >= ?)", [$today]);
+$totalJobs = $r ? (int) $r[0]->n : 0;
+
+// Employers listed as companies (individuals and admins are not counted)
+$r = $db->select('users u LEFT JOIN companies c ON c.user_id = u.id', 'COUNT(*) AS n',
+    "u.user_type = 'employer' AND COALESCE(c.poster_type, 'company') = 'company'");
+$totalCompanies = $r ? (int) $r[0]->n : 0;
+
+// Registered job seekers
+$r = $db->select('users', 'COUNT(*) AS n', "user_type = 'seeker'");
+$totalCandidates = $r ? (int) $r[0]->n : 0;
+
+// Jobs posted in the last 7 days (replaces the fixed "5+")
+$r = $db->select('jobs', 'COUNT(*) AS n', "status = 'Open' AND posted_at >= ?", [$weekAgo]);
+$newThisWeek = $r ? (int) $r[0]->n : 0;
 ?>
 
 <div class="hero-section text-white">

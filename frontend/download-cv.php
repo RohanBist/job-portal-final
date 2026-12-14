@@ -1,102 +1,58 @@
 <?php
-ob_clean(); // Clear any accidental output buffer
-require_once $root . 'configs/configs.php';
-require_once $root . 'autoload.php';
-
-// Only logged-in users allowed
-if (!isset($_SESSION['user'])) {
-    header("HTTP/1.1 403 Forbidden");
-    exit("Access denied.");
+// frontend/download-cv.php
+while (ob_get_level() > 0) {
+    ob_end_clean();
 }
 
-// Validate parameters
-if (!isset($_GET['filename']) || empty($_GET['filename'])) {
-    header("HTTP/1.1 400 Bad Request");
-    exit("Filename parameter is required.");
+function cvDeny($code, $message) {
+    http_response_code($code);
+    exit($message);
 }
 
-$filename = basename($_GET['filename']); // Prevent directory traversal
-$db = Database::instantiate();
+if (!isset($_SESSION['user'])) cvDeny(403, 'Access denied.');
 
-// Define CV directory
-define('CV_UPLOAD_DIR', $root . 'uploads/cvs/');
-$filepath = CV_UPLOAD_DIR . $filename;
+$db      = Database::instantiate();
+$user_id = (int) $_SESSION['user']['id'];
+$type    = $_SESSION['user']['user_type'];
+$filename = is_string($_GET['filename'] ?? null) ? basename($_GET['filename']) : '';
 
-// Check if file exists
-if (!file_exists($filepath)) {
-    header("HTTP/1.1 404 Not Found");
-    exit("File not found.");
+if ($type === 'employer') {
+    // The file comes from the application itself, never from the URL
+    $found = $db->select(
+        'applications a JOIN jobs j ON j.id = a.job_id',
+        'a.cv_filename',
+        'a.id = ? AND j.employer_id = ?',
+        [(int) ($_GET['application_id'] ?? 0), $user_id]
+    );
+    if (!$found) cvDeny(403, "You don't have permission to view this CV.");
+    $filename = basename((string) $found[0]->cv_filename);
+} elseif ($type === 'seeker') {
+    $mine = $db->select('user_cvs', 'cv_filename', 'cv_filename = ? AND user_id = ?', [$filename, $user_id])
+         ?: $db->select('applications', 'cv_filename', 'cv_filename = ? AND user_id = ?', [$filename, $user_id]);
+    if (!$mine) cvDeny(403, "You don't have permission to view this CV.");
+} else {
+    cvDeny(403, 'Access denied.');
 }
 
-// For employers: verify they have permission to view this CV
-if ($_SESSION['user']['user_type'] === 'employer') {
-    if (!isset($_GET['application_id']) || !is_numeric($_GET['application_id'])) {
-        header("HTTP/1.1 400 Bad Request");
-        exit("Application ID required for employers.");
-    }
-    
-    $application_id = (int)$_GET['application_id'];
-    $application = $db->select("applications", "*", "id = ?", [$application_id]);
-    $application = $application ? $application[0] : null;
-    
-    if (!$application) {
-        header("HTTP/1.1 404 Not Found");
-        exit("Application not found.");
-    }
-    
-    // Verify the employer owns the job this application is for
-    $job = $db->select("jobs", "*", "id = ?", [$application->job_id]);
-    $job = $job ? $job[0] : null;
-    
-    if (!$job || $job->employer_id != $_SESSION['user']['id']) {
-        header("HTTP/1.1 403 Forbidden");
-        exit("You don't have permission to view this CV.");
-    }
-} 
-// For job seekers: verify they own the CV
-else {
-    $user_id = $_SESSION['user']['id'] ?? null;
-    $cv = $db->select("user_cvs", "*", "cv_filename = ? AND user_id = ?", [$filename, $user_id]);
-    
-    if (!$cv) {
-        // Also check if this is an application CV
-        $application = $db->select("applications", "*", "cv_filename = ? AND user_id = ?", [$filename, $user_id]);
-        if (!$application) {
-            header("HTTP/1.1 403 Forbidden");
-            exit("You don't have permission to view this CV.");
-        }
-    }
-}
+$filepath = $root . 'uploads/cvs/' . $filename;
+if ($filename === '' || !is_file($filepath)) cvDeny(404, 'File not found.');
 
-// Get the original filename for download
-$original_name = $filename;
-$cv_record = $db->select("user_cvs", "*", "cv_filename = ?", [$filename]);
-if ($cv_record) {
-    $original_name = $cv_record[0]->cv_original_name;
-}
+$record = $db->select('user_cvs', 'cv_original_name', 'cv_filename = ?', [$filename]);
+$name = $record ? $record[0]->cv_original_name : $filename;
+$name = str_replace(['"', "\r", "\n"], '', $name);
 
-// Set MIME type based on extension
-$extension = strtolower(pathinfo($original_name, PATHINFO_EXTENSION));
-$mimeType = 'application/octet-stream'; // Default
-if ($extension === 'pdf') {
-    $mimeType = 'application/pdf';
-} elseif ($extension === 'doc') {
-    $mimeType = 'application/msword';
-} elseif ($extension === 'docx') {
-    $mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-}
-
-// Set disposition for view vs. download
+$types = [
+    'pdf'  => 'application/pdf',
+    'doc'  => 'application/msword',
+    'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
+$mime = $types[strtolower(pathinfo($name, PATHINFO_EXTENSION))] ?? 'application/octet-stream';
 $disposition = isset($_GET['view']) ? 'inline' : 'attachment';
 
-// Set headers for download
-header('Content-Description: File Transfer');
-header("Content-Type: $mimeType");
-header('Content-Disposition: ' . $disposition . '; filename="' . $original_name . '"');
-header('Expires: 0');
-header('Cache-Control: must-revalidate');
-header('Pragma: public');
+header("Content-Type: $mime");
+header("Content-Disposition: $disposition; filename=\"$name\"");
 header('Content-Length: ' . filesize($filepath));
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 readfile($filepath);
 exit;
-?>

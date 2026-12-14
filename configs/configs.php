@@ -1,44 +1,30 @@
 <?php
-// configs.php - REMOVE session_start() from here!
-// session_start(); // ← DELETE THIS LINE
-// configs/configs.php - ADD THESE CHECKS AT THE TOP
-
-// Prevent duplicate definitions
+// configs/configs.php
 if (defined('ROOT')) {
-    // Constants already defined, skip the rest
     return;
 }
 
-// Your existing config code here...
-$hostname = $_SERVER['SERVER_NAME'];
-if($hostname == 'localhost'){
-     error_reporting(E_ALL);
-     ini_set('display_errors', 1);
+define('ROOT', dirname(__DIR__) . '/');
+$root = ROOT;
 
-     $host = "http://localhost/job_portal_final/";
-    $root = dirname(__DIR__) . '/';
-     define('ROOT',$root);
-     define('HTTP',$host);
-}else{
-    $host = "https://www.domainname.com/";
-    $root = $hostname;
-    error_reporting(E_ALL);
-    ini_set('display_errors', 1);
-    define('ROOT',$root);
-    define('HTTP',$host); 
+$hostname = $_SERVER['SERVER_NAME'] ?? 'localhost';
+define('HTTP', $hostname === 'localhost'
+    ? 'http://localhost/job_portal_final/'
+    : 'https://www.domainname.com/');
+
+require_once __DIR__ . '/errors.php';
+
+$localFile = __DIR__ . '/config.local.php';
+if (!is_file($localFile)) {
+    error_log('Missing configs/config.local.php (copy config.local.example.php)');
+    showErrorPage();
 }
+$local = require $localFile;
 
 $GLOBALS['configs'] = [
-    'database' => [
-    'host' => 'localhost',
-    'username' => 'root',
-    'password' => '',
-    'name' => 'job_portal_final',
-    ],
-    'csrf' => [
-        'name' => 'csrf_token',
-    ],
-        'ml' => [
+    'database' => $local['database'],
+    'csrf'     => ['name' => 'csrf_token'],
+    'ml'       => [
         'url'             => 'http://127.0.0.1:5000',
         'connect_timeout' => 2,
         'timeout'         => 10,

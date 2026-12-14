@@ -1,8 +1,6 @@
 <?php
 // frontend/register.php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
+
 
 require_once $root . 'configs/configs.php';
 require_once $root . 'autoload.php';
@@ -13,8 +11,8 @@ $showSuccessPopup = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username  = trim($_POST['username'] ?? '');
     $email     = trim($_POST['email'] ?? '');
-    $password  = trim($_POST['password'] ?? '');
-    $cpassword = trim($_POST['cpassword'] ?? '');
+    $password  = $_POST['password'] ?? '';
+$cpassword = $_POST['cpassword'] ?? '';
     $role      = $_POST['user_type'] ?? '';
     $posterType  = $_POST['poster_type'] ?? 'company';
 $companyName = trim($_POST['company_name'] ?? '');
@@ -22,7 +20,10 @@ $companyName = trim($_POST['company_name'] ?? '');
     // Validate inputs
     if (!$username || !$email || !$password || !$cpassword || !$role) {
         $msg = '<div class="alert alert-danger">Please fill in all required fields.</div>';
-    } elseif ($password !== $cpassword) {
+     } elseif (strlen($password) < 6 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
+    $msg = '<div class="alert alert-danger">Password needs at least 6 characters, with letters and numbers.</div>';
+     }
+    elseif ($password !== $cpassword) {
         $msg = '<div class="alert alert-danger">Passwords do not match.</div>';
     } elseif (!in_array($role, ['seeker', 'employer'])) {
         $msg = '<div class="alert alert-danger">Invalid user type selected.</div>';

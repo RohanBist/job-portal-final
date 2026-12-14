@@ -1,82 +1,48 @@
 <?php
-// update-job-status.php
+// frontend/update-job-status.php (called directly by fetch, not through main.php)
+require_once __DIR__ . '/../configs/bootstrap.php';
+require_once ROOT . 'library/Session.php';
 
-// Set the correct root path
-$root = $_SERVER['DOCUMENT_ROOT'] . '/job_portal_final/';
-
-// Start session only if not already started (same as main.php)
-if (session_status() === PHP_SESSION_NONE) {
-    session_name('JOB_PORTAL_SESSION');
-    @session_start();
-}
-
-// Include config and autoload
-require_once $root . 'configs/configs.php';
-require_once $root . 'autoload.php';
-
-// Set content type for JSON response
 header('Content-Type: application/json');
+Session::start('JOB_PORTAL_SESSION');
 
-// Debug: Check session
-error_log("Session ID in update-job-status: " . session_id());
-error_log("Session user: " . print_r($_SESSION['user'] ?? 'No user in session', true));
-
-// Check if user is logged in and is an employer
-if (!isset($_SESSION['user']) || $_SESSION['user']['user_type'] !== 'employer') {
-    error_log("Unauthorized access attempt in update-job-status");
-    echo json_encode(['success' => false, 'error' => 'Unauthorized - Please login again']);
+function reply($success, $error = null) {
+    echo json_encode($success ? ['success' => true] : ['success' => false, 'error' => $error]);
     exit();
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['id'], $_POST['status'])) {
-    try {
-        $db = Database::instantiate();
-        
-        // Validate that the job belongs to this employer
-        
-        $job = $db->select('jobs', '*', 'id = ? AND employer_id = ?', [$_POST['id'], $_SESSION['user']['id']]);
-        
-        
-        if (!$job || empty($job)) {
-            echo json_encode(['success' => false, 'error' => 'Job not found or you dont have permission']);
-            exit();
-        }
-        require_once $root . 'helpers/job_rules.php';
-if (!in_array($_POST['status'], ['Open', 'Closed', 'Draft'], true)) {
-    echo json_encode(['success' => false, 'error' => 'Invalid status']);
-    exit();
+if (($_SESSION['user']['user_type'] ?? '') !== 'employer' || Session::isIdle(1800)) {
+    reply(false, 'Please log in again.');
 }
-if ($_POST['status'] === 'Open') {
-    list($ok, $why) = job_can_reopen($db, $job[0]);
-    if (!$ok) {
-        echo json_encode(['success' => false, 'error' => $why]);
-        exit();
-    }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !Session::csrfValid($_POST['csrf'] ?? null)) {
+    reply(false, 'The page expired. Refresh and try again.');
 }
-        
-        // Update the job status
-        $result = $db->update(
-            'jobs',
-            ['status' => $_POST['status'], 'close_reason' => null],
-            'id = ? AND employer_id = ?',
-            [$_POST['id'], $_SESSION['user']['id']]
-        );
-        
-        if ($result === false) {
-            echo json_encode(['success' => false, 'error' => 'Database update failed']);
-            exit();
-        }
-        
-        if ($result === 0) {
-            echo json_encode(['success' => false, 'error' => 'No changes made - job may not exist or status is unchanged']);
-            exit();
-        }
-        
-        echo json_encode(['success' => true, 'rows_affected' => $result]);
-        
-    } catch (Exception $e) {
-        echo json_encode(['success' => false, 'error' => 'Server error: ' . $e->getMessage()]);
+
+$status = $_POST['status'] ?? '';
+if (!in_array($status, ['Open', 'Closed', 'Draft'], true)) {
+    reply(false, 'Invalid status.');
+}
+
+try {
+    $db = Database::instantiate();
+    $params = [(int) ($_POST['id'] ?? 0), (int) $_SESSION['user']['id']];
+
+    $job = $db->select('jobs', '*', 'id = ? AND employer_id = ?', $params);
+    if (!$job) {
+        reply(false, 'Job not found.');
     }
-} else {
-    echo json_encode(['success' => false, 'error' => 'Invalid request method or missing parameters']);
+
+    if ($status === 'Open') {
+        require_once ROOT . 'helpers/job_rules.php';
+        list($ok, $why) = job_can_reopen($db, $job[0]);
+        if (!$ok) {
+            reply(false, $why);
+        }
+    }
+
+    $db->update('jobs', ['status' => $status, 'close_reason' => null], 'id = ? AND employer_id = ?', $params);
+    reply(true);
+} catch (Throwable $e) {
+    error_log('update-job-status: ' . $e->getMessage());
+    reply(false, 'Something went wrong. Please try again.');
 }
