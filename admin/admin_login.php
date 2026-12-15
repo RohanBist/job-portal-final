@@ -25,6 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 Session::regenerate();
                 $_SESSION['admin_logged_in'] = true;
                 $_SESSION['admin_id']        = $admin[0]->id;
+                $_SESSION['admin_role']      = 'admin';
                 $_SESSION['admin_name']      = $admin[0]->username;
                 $_SESSION['admin_email']     = $admin[0]->email;
                 header('Location: index.php');

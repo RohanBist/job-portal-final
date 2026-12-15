@@ -1,8 +1,5 @@
 <?php
 // frontend/edit_profile.php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
 
 require_once $root . 'configs/configs.php';
 require_once $root . 'autoload.php';
@@ -34,6 +31,9 @@ $msg = '';
 $success = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!Session::csrfValid($_POST['csrf'] ?? null)) {
+        $msg = '<div class="alert alert-danger">The form has expired. Please refresh and try again.</div>';
+    } else {
     $username = trim($_POST['username'] ?? '');
     $email = trim($_POST['email'] ?? '');
     $password = trim($_POST['password'] ?? '');
@@ -79,6 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $msg = '<div class="alert alert-danger alert-dismissible fade show"><i class="bi bi-exclamation-circle me-2"></i>Failed to update profile. Please try again.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
             }
         }
+        }
     }
 }
 ?>
@@ -93,6 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php echo $msg; ?>
 
         <form method="POST" action="main.php?page=edit_profile">
+            <input type="hidden" name="csrf" value="<?= htmlspecialchars(Session::csrfToken()) ?>">
             <div class="form-floating mb-3">
                 <input type="text" name="username" class="form-control" id="username" 
                        required minlength="3" maxlength="50" value="<?php echo htmlspecialchars($user->username ?? ''); ?>" 

@@ -9,6 +9,9 @@ $msg = '';
 $showSuccessPopup = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!Session::csrfValid($_POST['csrf'] ?? null)) {
+        $msg = '<div class="alert alert-danger">The form has expired. Please refresh and try again.</div>';
+    } else {
     $username  = trim($_POST['username'] ?? '');
     $email     = trim($_POST['email'] ?? '');
     $password  = $_POST['password'] ?? '';
@@ -65,6 +68,7 @@ $companyName = trim($_POST['company_name'] ?? '');
                 $msg = '<div class="alert alert-danger">Registration failed. Please try again.</div>';
             }
         }
+        }
     }
 }
 ?>
@@ -83,6 +87,7 @@ $companyName = trim($_POST['company_name'] ?? '');
                     <?= $msg ?>
 
                     <form method="post" novalidate id="registrationForm">
+                        <input type="hidden" name="csrf" value="<?= htmlspecialchars(Session::csrfToken()) ?>">
                         <div class="mb-3">
                             <label class="form-label">Username</label>
                             <input type="text" name="username" class="form-control" required 

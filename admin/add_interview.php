@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_guard.php';
 // admin/add_interview.php
 
 if (session_status() === PHP_SESSION_NONE) {
@@ -20,7 +21,7 @@ $application = $db->select(
     "applications a 
      LEFT JOIN jobs j ON a.job_id = j.id 
      LEFT JOIN users u ON a.user_id = u.id",
-    "a.id, a.user_id, j.title as job_title, u.username as applicant_name, u.email as applicant_email",
+    "a.id, a.user_id, a.status, j.title as job_title, u.username as applicant_name, u.email as applicant_email",
     "a.id = ?",
     [$application_id]
 );
@@ -30,8 +31,15 @@ if (!$application || count($application) !== 1) {
     exit();
 }
 $application = $application[0];
+if (($application->status ?? '') !== 'Approved') {
+    header("Location: manage_applications.php?error=Only approved applications can receive interviews");
+    exit();
+}
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+    if (!Session::csrfValid($_POST['csrf'] ?? null)) {
+        $error = 'The form has expired. Please refresh and try again.';
+    } else {
     $interview_date = $_POST['interview_date'] ?? '';
     $interview_time = $_POST['interview_time'] ?? '';
     $interview_type = $_POST['interview_type'] ?? '';
@@ -62,6 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
         header("Location: view_application.php?id=$application_id&success=Interview scheduled successfully");
         exit();
+    }
     }
 }
 
@@ -97,6 +106,7 @@ require_once('layout/navigation.php');
             <div class="card dashboard-card border-0 shadow-sm">
                 <div class="card-body">
                     <form method="POST">
+                        <input type="hidden" name="csrf" value="<?= htmlspecialchars(Session::csrfToken()) ?>">
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <label for="interview_date" class="form-label">Interview Date <span class="text-danger">*</span></label>

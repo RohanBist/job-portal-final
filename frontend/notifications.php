@@ -50,10 +50,13 @@ if ($userId) {
             <div class="d-flex justify-content-between align-items-center mb-4">
                 <h3>Your Notifications</h3>
                 <?php if (!empty($notifications)): ?>
-                    <a href="main.php?page=clear-notifications" class="btn btn-outline-danger btn-sm" 
-                       onclick="return confirm('Are you sure you want to clear all notifications?')">
-                        <i class="bi bi-trash"></i> Clear All
-                    </a>
+                    <form method="post" action="main.php?page=clear-notification" class="d-inline"
+                          onsubmit="return confirm('Are you sure you want to clear all notifications?')">
+                        <input type="hidden" name="csrf" value="<?= htmlspecialchars(Session::csrfToken()) ?>">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-trash"></i> Clear All
+                        </button>
+                    </form>
                 <?php endif; ?>
             </div>
             

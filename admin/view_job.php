@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_guard.php';
 // admin/view_job.php
 if (session_status() === PHP_SESSION_NONE) {
     session_name('JOB_PORTAL_ADMIN_SESSION');

@@ -311,23 +311,16 @@ if (isset($_SESSION['user'])) {
             
             
 
-            <li class="nav-item dropdown ms-lg-2">
-                <a class="nav-link dropdown-toggle btn btn-primary text-white" href="#" id="profileDropdown" role="button" data-bs-toggle="dropdown">
-                    <i class="bi bi-person-circle me-1"></i> <?= htmlspecialchars($_SESSION['user']['username']); ?>
-                </a>
-                <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="profileDropdown">
-                   <li>
-                <a class="dropdown-item" href="main.php?page=edit-profileee">
-                  <i class="bi bi-person-lines-fill me-2"></i> Edit Profile
-                </a>
-              </li>
-                    <li>
-                        <a class="dropdown-item" href="main.php?page=logout">
-                            <i class="bi bi-box-arrow-right me-2"></i> Logout
-                        </a>
-                    </li>
-                </ul>
-            </li>
+            <li class="nav-item ms-lg-2">
+    <a class="nav-link btn btn-primary text-white" href="main.php?page=edit-profileee">
+        <i class="bi bi-person-circle me-1"></i> <?= htmlspecialchars($_SESSION['user']['username']); ?>
+    </a>
+</li>
+<li class="nav-item">
+    <a class="nav-link" href="main.php?page=logout">
+        <i class="bi bi-box-arrow-right me-1"></i> Logout
+    </a>
+</li>
 
         <?php else: ?>
             <!-- Job seeker logged in -->
@@ -368,23 +361,10 @@ if (isset($_SESSION['user'])) {
                 </ul>
             </li>
 
-            <li class="nav-item dropdown ms-lg-2">
-                <a class="nav-link dropdown-toggle btn btn-primary text-white" href="#" id="profileDropdown" role="button" data-bs-toggle="dropdown">
-                    <i class="bi bi-person-circle me-1"></i> <?= htmlspecialchars($_SESSION['user']['username']); ?>
+            <li class="nav-item ms-lg-2">
+                <a class="nav-link btn btn-primary text-white" href="main.php?page=profile">
+                    <i class="bi bi-person-circle me-1"></i> Profile
                 </a>
-                <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="profileDropdown">
-                    
-                    <li>
-                      <a class="dropdown-item" href="main.php?page=profile">
-                          <i class="bi bi-person-lines-fill me-2"></i> Profile
-                      </a>
-                    </li>
-                    <li>
-                        <a class="dropdown-item" href="main.php?page=logout">
-                            <i class="bi bi-box-arrow-right me-2"></i> Logout
-                        </a>
-                    </li>
-                </ul>
             </li>
         <?php endif; ?>
 
@@ -394,3 +374,9 @@ if (isset($_SESSION['user'])) {
 </nav>
 
 <main class="flex-grow-1">
+  <?php
+ob_start();
+require ROOT . 'frontend/layout/profile-reminder.php';
+$reminderHtml = ob_get_clean();
+if (trim($reminderHtml) !== '') echo '<div class="container pt-3">' . $reminderHtml . '</div>';
+?>

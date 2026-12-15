@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_guard.php';
 // admin/edit_user.php
 
 // Start session only if not already started
@@ -31,6 +32,9 @@ $user = $user[0];
 $msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!Session::csrfValid($_POST['csrf'] ?? null)) {
+        $msg = '<div class="alert alert-danger">The form has expired. Please refresh and try again.</div>';
+    } else {
     $username  = trim($_POST['username'] ?? '');
     $email     = trim($_POST['email'] ?? '');
     $password  = trim($_POST['password'] ?? '');
@@ -63,6 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+    }
 }
 
 // Include header and navigation
@@ -94,6 +99,7 @@ require_once('layout/navigation.php');
                     <?= $msg ?>
 
                     <form method="POST" novalidate>
+                        <input type="hidden" name="csrf" value="<?= htmlspecialchars(Session::csrfToken()) ?>">
                         <div class="mb-3">
                             <label class="form-label">Username</label>
                             <input type="text" name="username" class="form-control" required minlength="3" maxlength="50" 

@@ -1,5 +1,5 @@
 <?php
-// frontend/clear-notifications.php
+// frontend/clear-notification.php
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
@@ -16,6 +16,12 @@ if (!isset($_SESSION['user'])) {
 }
 
 $userId = $_SESSION['user']['id'] ?? null;
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !Session::csrfValid($_POST['csrf'] ?? null)) {
+    $_SESSION['error'] = 'The page expired. Please try again.';
+    header("Location: main.php?page=notifications");
+    exit();
+}
 
 if ($userId) {
     // Clear all notifications for this user

@@ -1,7 +1,4 @@
 <?php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
 // Include database connection
 //if (session_status() === PHP_SESSION_NONE) session_start();
 //require_once $root . 'configs/configs.php';
@@ -45,18 +42,42 @@ $r = $db->select('jobs', 'COUNT(*) AS n', "status = 'Open' AND posted_at >= ?", 
 $newThisWeek = $r ? (int) $r[0]->n : 0;
 ?>
 
+<style>
+.hero-section {
+  background:
+    linear-gradient(100deg, rgba(15,23,42,.88) 0%, rgba(30,64,175,.78) 50%, rgba(37,99,235,.45) 100%),
+    url('assets/img/job.jpg') center center / cover no-repeat;
+  min-height: 560px;
+  display: flex;
+  align-items: center;
+  padding: 7rem 0 8rem;
+}
+.hero-section::before { display: none; }
+.hero-section h1 { font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.15; text-shadow: 0 2px 12px rgba(0,0,0,.3); }
+.hero-section .lead { max-width: 34rem; }
+@media (max-width: 767.98px) {
+  .hero-section {
+    background:
+      linear-gradient(180deg, rgba(15,23,42,.85) 0%, rgba(30,64,175,.75) 100%),
+      url('assets/img/job.jpg') 70% center / cover no-repeat;
+    min-height: 480px;
+    padding: 5rem 0 7rem;
+    text-align: center;
+  }
+  .hero-section .lead { margin-left: auto; margin-right: auto; }
+  .hero-section .d-flex { justify-content: center; }
+}
+</style>
+
 <div class="hero-section text-white">
   <div class="container">
-    <div class="row align-items-center">
-      <div class="col-lg-6 mb-5 mb-lg-0">
-        <h1 class="display-4 fw-bold mb-4 animate__animated animate__fadeInDown">Find Your Dream Job Today</h1>
+    <div class="row">
+      <div class="col-lg-7 col-xl-6">
+        <h1 class="fw-bold mb-4 animate__animated animate__fadeInDown">Find Your Dream Job Today</h1>
         <p class="lead mb-5 animate__animated animate__fadeIn animate__delay-1s">Join thousands of professionals discovering the perfect career match through our advanced platform.</p>
         <div class="d-flex gap-3 animate__animated animate__fadeIn animate__delay-2s">
           <a href="main.php?page=jobs" class="btn btn-light btn-lg px-4 py-3 fw-bold">Search Jobs</a>
         </div>
-      </div>
-      <div class="col-lg-6 animate__animated animate__fadeIn">
-        <img src="assets/img/job-search.jpg" class="img-fluid rounded-3 shadow-lg" alt="Happy professionals" loading="lazy" data-aos="fade-left">
       </div>
     </div>
   </div>

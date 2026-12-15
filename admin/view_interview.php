@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_guard.php';
 // admin/view_interview.php
 
 if (session_status() === PHP_SESSION_NONE) {

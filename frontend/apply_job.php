@@ -79,8 +79,9 @@ try {
         return;
     }
 } catch (PDOException $e) {
-    echo '<div class="container py-5"><div class="alert alert-danger">Database error: ' . htmlspecialchars($e->getMessage()) . '</div></div>';
-    return;
+error_log('Application lookup failed: ' . $e->getMessage());
+echo '<div class="container py-5"><div class="alert alert-danger">Could not check this application. Please try again.</div></div>';
+return;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -135,6 +136,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         // If all validations pass, save the file
         else {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            $detectedMime = $finfo ? finfo_file($finfo, $file['tmp_name']) : false;
+            if ($finfo) finfo_close($finfo);
+
+            $allowedMime = [
+                'pdf' => 'application/pdf',
+                'doc' => 'application/msword',
+                'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            ];
+            $expectedMime = $allowedMime[$fileExtension] ?? null;
+            if ($expectedMime === null || $detectedMime !== $expectedMime) {
+                $error = "Invalid file type detected. Please upload a valid PDF, DOC or DOCX file.";
+            } else {
             // Generate unique filename
             $cvFilename = uniqid('cv_', true) . '_' . $userId . '.' . $fileExtension;
             $destination = CV_UPLOAD_DIR . $cvFilename;
@@ -143,6 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // File uploaded successfully
             } else {
                 $error = "Failed to upload your CV. Please try again.";
+            }
             }
         }
     }
@@ -348,7 +363,8 @@ if ($jobCheck && !job_accepts_applications($jobCheck[0])) {
                 if ($cvFilename && file_exists(CV_UPLOAD_DIR . $cvFilename)) {
                     unlink(CV_UPLOAD_DIR . $cvFilename);
                 }
-                $error = 'Error: ' . htmlspecialchars($e->getMessage());
+                error_log('Application database operation failed: ' . $e->getMessage());
+                $error = 'Could not submit your application. Please try again.';
             }
         }
     }
@@ -402,6 +418,18 @@ $user = $user ? $user[0] : null;
                     <h5 class="card-title mb-0">Application Form</h5>
                 </div>
                 <div class="card-body">
+                    <?php
+require_once $root . 'helpers/profile_completion.php';
+$profileCheck = seeker_profile_status($db, $userId);
+$profileGaps = array_diff($profileCheck['missing'], ['a CV']); // the CV is uploaded on this form
+if ($profileGaps): ?>
+    <div class="alert alert-warning mb-4">
+        <strong>Your profile is incomplete.</strong>
+        Missing: <?= htmlspecialchars(implode(', ', $profileGaps)) ?>.
+        Employers see your profile when you apply.
+        <a href="main.php?page=profile" class="alert-link">Complete it first</a>, or apply now and finish later.
+    </div>
+<?php endif; ?>
                     <?php if ($user): ?>
                     <div class="alert alert-info mb-4">
                         <h6 class="alert-heading">Your Application Profile</h6>
