@@ -384,7 +384,8 @@ function prof_period($e)
             </form>
             <div class="small text-muted mt-3">
                 Your username is <strong><?= htmlspecialchars($_SESSION['user']['username'] ?? '') ?></strong>.
-                To change your username or password, use <a href="main.php?page=edit_profile">account settings</a>.
+                To change your username, use <a href="main.php?page=edit_profile">account settings</a>.
+                <a href="main.php?page=change-password">Change password</a>.
             </div>
         </div>
 

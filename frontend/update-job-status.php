@@ -11,8 +11,13 @@ function reply($success, $error = null) {
     exit();
 }
 
-if (($_SESSION['user']['user_type'] ?? '') !== 'employer' || Session::isIdle(1800)) {
+if (($_SESSION['user']['user_type'] ?? '') !== 'employer' || Session::isIdle(1800))
+     {
     reply(false, 'Please log in again.');
+}
+$st = Database::instantiate()->select('users', 'employer_status', 'id = ?', [(int) $_SESSION['user']['id']]);
+if (!$st || $st[0]->employer_status !== 'Approved') {
+    reply(false, 'Your employer account is not approved yet.');
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !Session::csrfValid($_POST['csrf'] ?? null)) {
     reply(false, 'The page expired. Refresh and try again.');

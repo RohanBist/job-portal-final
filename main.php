@@ -46,9 +46,21 @@ if ($isAdminPage) {
     exit;
 }
 
-$seekerShellPages = ['dashboard', 'profile', 'edit_profile', 'notifications', 'my_applications', 'resume_classification'];
+// Employers can only use these pages once an administrator has approved them
+$employerRestricted = ['employer-dashboard', 'dashboard', 'post_job', 'edit-job', 'manage-jobs', 'applicants',
+                       'view-applicants', 'schedule-interview', 'approve-applicant', 'decline-applicant',
+                       'delete-job', 'confirm-category'];
+if (!$isAdminPage && ($_SESSION['user']['user_type'] ?? '') === 'employer' && in_array($page, $employerRestricted, true)) {
+    $st = Database::instantiate()->select('users', 'employer_status', 'id = ?', [(int) $_SESSION['user']['id']]);
+    if (!$st || $st[0]->employer_status !== 'Approved') {
+        header('Location: main.php?page=employer-pending');
+        exit;
+    }
+}
+
+$seekerShellPages = ['dashboard', 'profile', 'edit_profile', 'notifications', 'my_applications', 'resume_classification', 'change-password'];
 $employerShellPages = ['employer-dashboard', 'post_job', 'edit-job', 'manage-jobs', 'applicants',
-                       'view-applicants', 'schedule-interview', 'edit-company', 'company', 'job_details', 'edit-profileee'];
+                       'view-applicants', 'schedule-interview', 'edit-company', 'company', 'job_details', 'edit-profileee', 'change-password'];
 
 $userType = $_SESSION['user']['user_type'] ?? null;
 

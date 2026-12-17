@@ -24,6 +24,7 @@ $skTitles = [
     'dashboard'     => 'Dashboard',
     'profile'       => 'My profile',
     'edit_profile'  => 'Edit profile',
+    'change-password' => 'Change password',
     'notifications' => 'Notifications',
     'my_applications' => 'My applications',
     'resume_classification' => 'Resume classification',

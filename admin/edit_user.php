@@ -112,7 +112,12 @@ require_once('layout/navigation.php');
                         </div>
                         <div class="mb-3">
                             <label class="form-label">Password (leave blank to keep unchanged)</label>
-                            <input type="password" name="password" class="form-control" minlength="6">
+                            <div class="input-group">
+                                <input type="password" id="editUserPassword" name="password" class="form-control" minlength="6" autocomplete="new-password">
+                                <button type="button" class="btn btn-outline-secondary toggle-password" data-target="editUserPassword" aria-label="Show password" title="Show password">
+                                    <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                                </button>
+                            </div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label">User Type</label>
@@ -129,6 +134,20 @@ require_once('layout/navigation.php');
         </div>
     </div>
 </div>
+
+<script>
+document.querySelectorAll('.toggle-password').forEach(function (button) {
+    button.addEventListener('click', function () {
+        const field = document.getElementById(this.dataset.target);
+        const show = field.type === 'password';
+        field.type = show ? 'text' : 'password';
+        this.querySelector('i').classList.toggle('fa-eye', !show);
+        this.querySelector('i').classList.toggle('fa-eye-slash', show);
+        this.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        this.title = show ? 'Hide password' : 'Show password';
+    });
+});
+</script>
 
 <?php
 // Include footer

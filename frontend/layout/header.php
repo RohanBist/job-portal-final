@@ -305,8 +305,7 @@ if (isset($_SESSION['user'])) {
 
         <?php elseif ($_SESSION['user']['user_type'] === 'employer'): ?>
             <!-- Employer logged in -->
-            <li class="nav-item"><a href="main.php?page=dashboard" class="nav-link">Dashboard</a></li>
-            <li class="nav-item"><a href="main.php?page=post_job" class="nav-link">Post Job</a></li>
+            
             <li class="nav-item"><a href="main.php?page=edit-company" class="nav-link">Company Profile</a></li>
             
             

@@ -65,7 +65,7 @@ class User extends Model
     {
         $result = $this->db->select(
             $this->table,
-            'id, username, email, password, user_type',
+            'id, username, email, password, user_type, email_verified_at',
             'email = ?',
             [$email],
             'LIMIT 1'
@@ -89,6 +89,12 @@ class User extends Model
         // Admins sign in through their own page
         if ($user->user_type === 'admin') {
             $this->safeRedirect('admin/index.php');
+        }
+
+        // Email must be verified before anyone gets a session
+        if (empty($user->email_verified_at)) {
+            $_SESSION['pending_verify_email'] = $user->email;
+            $this->safeRedirect('main.php?page=verify-email&notice=unverified');
         }
 
         // New session ID, so an ID known before login is useless

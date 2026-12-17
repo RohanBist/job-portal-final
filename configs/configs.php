@@ -29,4 +29,5 @@ $GLOBALS['configs'] = [
         'connect_timeout' => 2,
         'timeout'         => 10,
     ],
+    'mail' => $local['mail'] ?? [],
 ];

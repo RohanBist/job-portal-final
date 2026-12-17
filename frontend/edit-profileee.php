@@ -30,18 +30,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = trim($_POST['username'] ?? '');
     $email    = trim($_POST['email'] ?? '');
     $current  = trim($_POST['current_password'] ?? '');
-    $password = trim($_POST['password'] ?? '');
-    $confirm  = trim($_POST['cpassword'] ?? '');
 
     if (!hash_equals($_SESSION['account_csrf'], $_POST['csrf'] ?? '')) {
         $errors[] = 'Your session expired. Please reload the page.';
     }
     if (mb_strlen($username) < 3 || mb_strlen($username) > 50) { $errors[] = 'Username must be 3 to 50 characters.'; }
     if (!filter_var($email, FILTER_VALIDATE_EMAIL))            { $errors[] = 'Please enter a valid email address.'; }
-    if ($password !== '' && strlen($password) < 6)             { $errors[] = 'New password must be at least 6 characters.'; }
-    if ($password !== $confirm)                                { $errors[] = 'New passwords do not match.'; }
-    if (($password !== '' || $email !== $user->email) && !password_verify($current, $user->password)) {
-        $errors[] = 'Enter your correct current password to change your email or password.';
+    if ($email !== $user->email && !password_verify($current, $user->password)) {
+        $errors[] = 'Enter your correct current password to change your email.';
     }
     if (!$errors && $db->select('users', 'id', 'email = ? AND id != ?', [$email, $userId])) {
         $errors[] = 'That email is already registered.';
@@ -49,9 +45,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!$errors) {
         $data = ['username' => $username, 'email' => $email];
-        if ($password !== '') {
-            $data['password'] = password_hash($password, PASSWORD_DEFAULT);
-        }
         if ($db->update('users', $data, 'id = ?', [$userId])) {
             $_SESSION['user']['username'] = $username;
             $_SESSION['user']['email']    = $email;
@@ -95,41 +88,38 @@ $e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                     <label class="form-label" for="email">Email</label>
                     <input class="form-control" type="email" id="email" name="email" required value="<?= $e($email) ?>">
                 </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="current_password">Current password</label>
+                    <div class="input-group">
+                        <input class="form-control" type="password" id="current_password" name="current_password" autocomplete="current-password">
+                        <button type="button" class="btn btn-outline-secondary toggle-password" data-target="current_password" aria-label="Show password" title="Show password">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <div class="form-text">Needed only to change your email.</div>
+                </div>
             </div>
         </div>
 
         <div class="sk-card mb-3">
             <h2 class="h6 fw-bold mb-1">Password</h2>
-            <p class="small text-muted">Leave the new password empty to keep your current one.</p>
-            <div class="row g-3">
-                <div class="col-12">
-                    <label class="form-label" for="current_password">Current password</label>
-                    <input class="form-control" type="password" id="current_password" name="current_password" autocomplete="current-password">
-                    <div class="form-text">Needed only to change your email or password.</div>
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="password">New password</label>
-                    <input class="form-control" type="password" id="password" name="password" minlength="6" autocomplete="new-password">
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="cpassword">Confirm new password</label>
-                    <input class="form-control" type="password" id="cpassword" name="cpassword" minlength="6" autocomplete="new-password">
-                </div>
-                <div class="col-12 form-check ms-2">
-                    <input class="form-check-input" type="checkbox" id="showPw">
-                    <label class="form-check-label small" for="showPw">Show passwords</label>
-                </div>
-            </div>
+            <p class="small text-muted">Update your password separately.</p>
+            <a href="main.php?page=change-password" class="sk-btn">Change password</a>
         </div>
 
         <button type="submit" class="sk-btn">Save changes</button>
     </form>
 </div>
-
 <script>
-document.getElementById('showPw').addEventListener('change', function () {
-    ['current_password', 'password', 'cpassword'].forEach(id => {
-        document.getElementById(id).type = this.checked ? 'text' : 'password';
+document.querySelectorAll('.toggle-password').forEach(function (button) {
+    button.addEventListener('click', function () {
+        const field = document.getElementById(this.dataset.target);
+        const show = field.type === 'password';
+        field.type = show ? 'text' : 'password';
+        this.querySelector('i').classList.toggle('bi-eye', !show);
+        this.querySelector('i').classList.toggle('bi-eye-slash', show);
+        this.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        this.title = show ? 'Hide password' : 'Show password';
     });
 });
 </script>
