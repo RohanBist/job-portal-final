@@ -48,10 +48,7 @@ $applications = $db->select(
     'ORDER BY a.applied_at DESC LIMIT ' . $perPage . ' OFFSET ' . $offset
 ) ?: [];
 
-if (empty($_SESSION['review_csrf'])) {
-    $_SESSION['review_csrf'] = bin2hex(random_bytes(32));
-}
-$csrf = $_SESSION['review_csrf'];
+$csrf = Session::csrfToken();
 
 $allCategories = resume_categories();
 $statusClass = ['Pending' => 'pending', 'Approved' => 'approved', 'Interview Scheduled' => 'interview', 'Declined' => 'declined', 'Withdrawn' => 'declined'];
@@ -137,8 +134,13 @@ $url = fn($f, $p = 1) => $e('main.php?' . http_build_query(['page' => 'view-appl
             <?php endif; ?>
             <div class="va-end">
                 <?php if ($app->status === 'Pending'): ?>
-                    <a class="btn btn-sm btn-outline-danger" href="main.php?page=decline-applicant&id=<?= $id ?>&job_id=<?= $job_id ?>" onclick="return confirm('Decline this application?')">Decline</a>
-                    <a class="btn btn-sm btn-success" href="main.php?page=approve-applicant&id=<?= $id ?>&job_id=<?= $job_id ?>">Approve</a>
+                   <?php foreach (['decline' => ['Decline', 'btn-outline-danger'], 'approve' => ['Approve', 'btn-success']] as $act => [$text, $class]): ?>
+    <form method="post" action="main.php?page=<?= $act ?>-applicant" <?= $act === 'decline' ? 'onsubmit="return confirm(\'Decline this application?\')"' : '' ?>>
+        <input type="hidden" name="csrf" value="<?= $e($csrf) ?>">
+        <input type="hidden" name="id" value="<?= $id ?>">
+        <button class="btn btn-sm <?= $class ?>"><?= $text ?></button>
+    </form>
+<?php endforeach; ?>
                 <?php elseif ($app->status === 'Approved'): ?>
                     <a class="btn btn-sm btn-primary" href="main.php?page=schedule-interview&id=<?= $id ?>">Schedule interview</a>
                 <?php endif; ?>

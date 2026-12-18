@@ -79,8 +79,9 @@ try {
         return;
     }
 } catch (PDOException $e) {
-    echo '<div class="container py-5"><div class="alert alert-danger">Database error: ' . htmlspecialchars($e->getMessage()) . '</div></div>';
-    return;
+error_log('Application lookup failed: ' . $e->getMessage());
+echo '<div class="container py-5"><div class="alert alert-danger">Could not check this application. Please try again.</div></div>';
+return;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -91,7 +92,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $error = null;
     
     // Validate cover letter length
-    if (strlen($cover) > 2000) {
+    if (!Session::csrfValid($_POST['csrf'] ?? null)) {
+        $error = "The page expired. Please refresh and try again.";
+    }
+    elseif (strlen($cover) > 2000)  {
         $error = "Cover letter must be less than 2000 characters.";
     }
     // Process selected CV if provided
@@ -132,6 +136,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         // If all validations pass, save the file
         else {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            $detectedMime = $finfo ? finfo_file($finfo, $file['tmp_name']) : false;
+            if ($finfo) finfo_close($finfo);
+
+            $allowedMime = [
+                'pdf' => 'application/pdf',
+                'doc' => 'application/msword',
+                'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            ];
+            $expectedMime = $allowedMime[$fileExtension] ?? null;
+            if ($expectedMime === null || $detectedMime !== $expectedMime) {
+                $error = "Invalid file type detected. Please upload a valid PDF, DOC or DOCX file.";
+            } else {
             // Generate unique filename
             $cvFilename = uniqid('cv_', true) . '_' . $userId . '.' . $fileExtension;
             $destination = CV_UPLOAD_DIR . $cvFilename;
@@ -141,6 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $error = "Failed to upload your CV. Please try again.";
             }
+            }
         }
     }
     // Check if CV is required but not provided
@@ -149,6 +167,98 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     
     // If no errors, proceed with application
+        require_once $root . 'helpers/job_rules.php';
+
+    if (!$error && !$cvFilename) {
+        $error = 'Your CV could not be uploaded. Please try again.';
+    }
+    if (!$error) {
+        $jobCheck = $db->select('jobs', 'status, deadline', 'id = ?', [$jobId]);
+        if (!$jobCheck || !job_accepts_applications($jobCheck[0])) {
+            $error = 'This job is no longer accepting applications.';
+        }
+    }
+
+    if (!$error) {
+        // Classify first, so the transaction stays short
+        try {
+            $prediction = ResumeClassifier::predict(CV_UPLOAD_DIR . $cvFilename, $cvFilename);
+        } catch (Throwable $e) {
+            error_log('Prediction failed: ' . $e->getMessage());
+            $prediction = null;
+        }
+
+        // If saving with the prediction fails, roll back and save the application alone
+        $saved = false;
+        foreach ($prediction ? [$prediction, null] : [null] as $p) {
+            try {
+                $db->beginTransaction();
+                $data = [
+                    'job_id' => $jobId, 'user_id' => $userId, 'cover_letter' => $cover,
+                    'cv_filename' => $cvFilename, 'status' => 'Pending', 'applied_at' => date('Y-m-d H:i:s'),
+                ];
+                if ($p) {
+                    $data += [
+                        'predicted_category' => $p['category'],
+                        'confidence_score'   => round($p['confidence'] * 100, 2),
+                        'match_level'        => $p['match_level'],
+                        'job_match'          => compute_job_match($db, $p['category'], $p['match_level'], $job->category_id),
+                        'top_predictions'    => json_encode($p['top_predictions']),
+                    ];
+                }
+                $applicationId = $db->insert('applications', $data);
+
+                if ($p) {
+                    $db->insert('prediction_log', [
+                        'application_id'      => $applicationId,
+                        'user_id'             => $userId,
+                        'cv_filename'         => $cvFilename,
+                        'predicted_category'  => $p['category'],
+                        'confidence_score'    => $data['confidence_score'],
+                        'match_level'         => $p['match_level'],
+                        'job_match'           => $data['job_match'],
+                        'top_predictions'     => $data['top_predictions'],
+                        'model_name'          => $p['model_name'],
+                        'model_version'       => $p['model_version'] ?? null,
+                        'text_length'         => $p['text_length'] ?? null,
+                        'inference_ms'        => $p['inference_ms'],
+                        'confirmation_status' => 'Pending',
+                    ]);
+                }
+                $db->commit();
+                $saved = true;
+                $prediction = $p;
+                break;
+            } catch (Throwable $e) {
+                $db->rollBack();
+                error_log('Application save failed: ' . $e->getMessage());
+            }
+        }
+
+        if ($saved) {
+            $suggestionHtml = '';
+            if ($prediction && $prediction['match_level'] !== 'Low') {
+                $suggestionHtml = '<p class="mb-1"><strong>Suggested category:</strong> '
+                    . htmlspecialchars(pretty_category($prediction['category'])) . '</p>'
+                    . '<p class="small text-muted">This is an automatic estimate from your CV text. '
+                    . 'It can be wrong and does not decide your application.</p>';
+            }
+            echo '<div class="container py-5"><div class="alert alert-success">
+                    <h4 class="alert-heading">Application Submitted Successfully!</h4>
+                    <p>The employer will review your profile and get back to you soon.</p>'
+                    . $suggestionHtml . '<hr>
+                    <a href="main.php?page=jobs" class="btn btn-outline-success">Browse More Jobs</a>
+                    <a href="main.php?page=my_applications" class="btn btn-success">View My Applications</a>
+                  </div></div>';
+            return;
+        }
+
+        // Remove only a file uploaded just now, never a saved CV
+        if (!empty($_FILES['cv']['name']) && is_file(CV_UPLOAD_DIR . $cvFilename)) {
+            unlink(CV_UPLOAD_DIR . $cvFilename);
+        }
+        $error = 'We could not save your application. Please try again.';
+    }
     if (!$error) {
         // ✅ DOUBLE-CHECK JOB IS STILL OPEN BEFORE APPLYING (prevent race condition)
         $jobCheck = $db->select('jobs', 'status, deadline', 'id = ?', [$jobId]);
@@ -253,7 +363,8 @@ if ($jobCheck && !job_accepts_applications($jobCheck[0])) {
                 if ($cvFilename && file_exists(CV_UPLOAD_DIR . $cvFilename)) {
                     unlink(CV_UPLOAD_DIR . $cvFilename);
                 }
-                $error = 'Error: ' . htmlspecialchars($e->getMessage());
+                error_log('Application database operation failed: ' . $e->getMessage());
+                $error = 'Could not submit your application. Please try again.';
             }
         }
     }
@@ -307,6 +418,18 @@ $user = $user ? $user[0] : null;
                     <h5 class="card-title mb-0">Application Form</h5>
                 </div>
                 <div class="card-body">
+                    <?php
+require_once $root . 'helpers/profile_completion.php';
+$profileCheck = seeker_profile_status($db, $userId);
+$profileGaps = array_diff($profileCheck['missing'], ['a CV']); // the CV is uploaded on this form
+if ($profileGaps): ?>
+    <div class="alert alert-warning mb-4">
+        <strong>Your profile is incomplete.</strong>
+        Missing: <?= htmlspecialchars(implode(', ', $profileGaps)) ?>.
+        Employers see your profile when you apply.
+        <a href="main.php?page=profile" class="alert-link">Complete it first</a>, or apply now and finish later.
+    </div>
+<?php endif; ?>
                     <?php if ($user): ?>
                     <div class="alert alert-info mb-4">
                         <h6 class="alert-heading">Your Application Profile</h6>
@@ -325,6 +448,7 @@ $user = $user ? $user[0] : null;
                     <?php endif; ?>
 
                     <form method="post" enctype="multipart/form-data">
+                        <input type="hidden" name="csrf" value="<?= Session::csrfToken() ?>">
                         <!-- CV Attachment Section -->
                         <div class="mb-4">
                             <label class="form-label">CV Attachment</label>

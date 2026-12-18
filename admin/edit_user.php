@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_guard.php';
 // admin/edit_user.php
 
 // Start session only if not already started
@@ -31,6 +32,9 @@ $user = $user[0];
 $msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!Session::csrfValid($_POST['csrf'] ?? null)) {
+        $msg = '<div class="alert alert-danger">The form has expired. Please refresh and try again.</div>';
+    } else {
     $username  = trim($_POST['username'] ?? '');
     $email     = trim($_POST['email'] ?? '');
     $password  = trim($_POST['password'] ?? '');
@@ -63,6 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+    }
 }
 
 // Include header and navigation
@@ -94,6 +99,7 @@ require_once('layout/navigation.php');
                     <?= $msg ?>
 
                     <form method="POST" novalidate>
+                        <input type="hidden" name="csrf" value="<?= htmlspecialchars(Session::csrfToken()) ?>">
                         <div class="mb-3">
                             <label class="form-label">Username</label>
                             <input type="text" name="username" class="form-control" required minlength="3" maxlength="50" 
@@ -106,7 +112,12 @@ require_once('layout/navigation.php');
                         </div>
                         <div class="mb-3">
                             <label class="form-label">Password (leave blank to keep unchanged)</label>
-                            <input type="password" name="password" class="form-control" minlength="6">
+                            <div class="input-group">
+                                <input type="password" id="editUserPassword" name="password" class="form-control" minlength="6" autocomplete="new-password">
+                                <button type="button" class="btn btn-outline-secondary toggle-password" data-target="editUserPassword" aria-label="Show password" title="Show password">
+                                    <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                                </button>
+                            </div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label">User Type</label>
@@ -123,6 +134,20 @@ require_once('layout/navigation.php');
         </div>
     </div>
 </div>
+
+<script>
+document.querySelectorAll('.toggle-password').forEach(function (button) {
+    button.addEventListener('click', function () {
+        const field = document.getElementById(this.dataset.target);
+        const show = field.type === 'password';
+        field.type = show ? 'text' : 'password';
+        this.querySelector('i').classList.toggle('fa-eye', !show);
+        this.querySelector('i').classList.toggle('fa-eye-slash', show);
+        this.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        this.title = show ? 'Hide password' : 'Show password';
+    });
+});
+</script>
 
 <?php
 // Include footer

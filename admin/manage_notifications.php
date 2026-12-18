@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_guard.php';
 // Session and security checks
 ?>
 <div class="container-fluid p-4">

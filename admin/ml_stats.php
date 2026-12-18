@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_guard.php';
 // admin/ml_stats.php  -  usage statistics for the resume classification feature
 
 if (session_status() === PHP_SESSION_NONE) {

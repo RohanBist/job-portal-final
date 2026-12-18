@@ -19,6 +19,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
             <?php unset($_SESSION['error']); ?>
         <?php endif; ?>
+        <?php if ($ok = Session::get('success')): ?>
+    <div class="alert alert-success"><?= htmlspecialchars($ok) ?></div>
+    <?php Session::delete('success'); ?>
+<?php endif; ?>
 
         <form action="main.php?page=login" method="post">
             <div class="form-floating mb-3">
@@ -33,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <i class="bi bi-eye"></i>
                 </button>
             </div>
-
+<div class="text-end mb-3"><a href="main.php?page=forgot-password" class="small">Forgot password?</a></div>
             <button type="submit" class="btn btn-primary w-100">Login</button>
             <p class="text-center mt-3 mb-0">
                 Don't have an account? <a href="main.php?page=register">Register here</a>

@@ -267,6 +267,10 @@ $step3 = $chosen !== null;
         <div class="sk-card">
             <h2 class="h6 fw-bold mb-1">Suggested category</h2>
             <p class="small text-muted mb-3">An automatic starting point, not a career decision.</p>
+            <div class="alert alert-info small" role="note">
+                <strong>This is only a suggestion.</strong> The resume classification is decision-support
+                information, not a professional judgment or a guarantee of job suitability or hiring outcome.
+            </div>
 
             <?php if (!$hasAnalysis): ?>
                 <div class="text-muted small py-4 text-center">Analyze a CV to see a suggestion here.</div>

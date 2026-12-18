@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import time
@@ -10,12 +11,26 @@ from preprocess import clean_text
 
 BASE = Path(__file__).parent
 MODEL_DIR = BASE / "models"
+VECTORIZER_PATH = MODEL_DIR / "tfidf_vectorizer.joblib"
+CLASSIFIER_PATH = MODEL_DIR / "classifier.joblib"
 
-vectorizer = joblib.load(MODEL_DIR / "tfidf_vectorizer.joblib")
-classifier = joblib.load(MODEL_DIR / "classifier.joblib")
+
+def file_version(*paths) -> str:
+    """Short fingerprint of the model files; changes whenever they are retrained."""
+    digest = hashlib.sha256()
+    for path in paths:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+    return digest.hexdigest()[:12]
+
+
+vectorizer = joblib.load(VECTORIZER_PATH)
+classifier = joblib.load(CLASSIFIER_PATH)
 with open(MODEL_DIR / "model_info.json") as f:
     MODEL_INFO = json.load(f)
 MODEL_NAME = MODEL_INFO["model_name"]
+MODEL_VERSION = file_version(VECTORIZER_PATH, CLASSIFIER_PATH)
 
 ALLOWED_EXTENSIONS = {"pdf", "docx"}
 MIN_WORDS = 20  # fewer cleaned words than this = no usable text
@@ -31,6 +46,7 @@ def match_level(margin: float) -> str:
     if margin >= MEDIUM_MARGIN:
         return "Medium"
     return "Low"
+
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 3 * 1024 * 1024  # PHP already limits CVs to 2 MB
@@ -58,7 +74,7 @@ def extract_docx(data: bytes) -> str:
 
 @app.get("/health")
 def health():
-    return jsonify(status="ok", model_name=MODEL_NAME)
+    return jsonify(status="ok", model_name=MODEL_NAME, model_version=MODEL_VERSION)
 
 
 @app.post("/predict")
@@ -83,7 +99,8 @@ def predict():
         return jsonify(error="Could not read the file"), 400
 
     cleaned = clean_text(raw_text)
-    if len(cleaned.split()) < MIN_WORDS:
+    word_count = len(cleaned.split())
+    if word_count < MIN_WORDS:
         return jsonify(error="No text could be extracted"), 400
 
     features = vectorizer.transform([cleaned])
@@ -103,6 +120,8 @@ def predict():
         margin=round(margin, 4),
         match_level=match_level(margin),
         model_name=MODEL_NAME,
+        model_version=MODEL_VERSION,
+        text_length=word_count,
         inference_ms=elapsed_ms,
         top_predictions=top,
     )

@@ -24,6 +24,7 @@ $skTitles = [
     'dashboard'     => 'Dashboard',
     'profile'       => 'My profile',
     'edit_profile'  => 'Edit profile',
+    'change-password' => 'Change password',
     'notifications' => 'Notifications',
     'my_applications' => 'My applications',
     'resume_classification' => 'Resume classification',
@@ -171,7 +172,7 @@ function sk_render_nav($items, $active, $unread)
     <a class="sk-brand" href="main.php?page=home">
       <span class="sk-brand-icon"><i class="bi bi-briefcase-fill"></i></span> CareerConnect
     </a>
-    <div class="sk-user"><small>Signed in as</small><strong><?= htmlspecialchars($skName) ?></strong></div>
+    <a class="sk-user d-block text-decoration-none text-reset" href="main.php?page=profile"><small>Signed in as</small><strong><?= htmlspecialchars($skName) ?></strong></a>
     <nav class="sk-nav"><?php sk_render_nav($skNav, $skActive, $skUnread); ?></nav>
     <div class="sk-side-bottom">
       <a class="sk-signout" href="main.php?page=logout"><i class="bi bi-box-arrow-right me-2"></i>Sign out</a>
@@ -204,7 +205,9 @@ function sk_render_nav($items, $active, $unread)
           <i class="bi bi-bell"></i>
           <?php if ($skUnread > 0): ?><span class="dot"><?= $skUnread > 99 ? '99+' : $skUnread ?></span><?php endif; ?>
         </a>
+        <a class="sk-avatar text-decoration-none" href="main.php?page=profile" title="My profile"><?= htmlspecialchars($skInitials) ?></a>
         
       </div>
     </header>
     <main class="sk-content">
+      <?php require ROOT . 'frontend/layout/profile-reminder.php'; ?>

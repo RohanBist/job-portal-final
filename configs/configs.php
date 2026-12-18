@@ -1,12 +1,12 @@
+
 <?php
 // Prevent duplicate definitions
 if (defined('ROOT')) {
     return;
 }
 
-// Project root: works on both XAMPP and Railway
+// Project root
 $root = dirname(__DIR__) . DIRECTORY_SEPARATOR;
-
 define('ROOT', $root);
 
 // Detect application URL
@@ -22,12 +22,22 @@ $scheme = (
 ) ? 'https' : 'http';
 
 $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-
 $basePath = $isLocal ? '/job_portal_final/' : '/';
 
-$hostUrl = $scheme . '://' . $host . $basePath;
+define('HTTP', $scheme . '://' . $host . $basePath);
 
-define('HTTP', $hostUrl);
+// Load error handling
+require_once __DIR__ . '/errors.php';
+
+// Load private configuration
+$localFile = __DIR__ . '/config.local.php';
+
+if (!is_file($localFile)) {
+    error_log('Missing configs/config.local.php');
+    showErrorPage();
+}
+
+$local = require $localFile;
 
 // Error reporting
 error_reporting(E_ALL);
@@ -35,12 +45,7 @@ ini_set('display_errors', '1');
 
 // Database and application configuration
 $GLOBALS['configs'] = [
-    'database' => [
-        'host' => 'localhost',
-        'username' => 'root',
-        'password' => '',
-        'name' => 'job_portal_final',
-    ],
+    'database' => $local['database'],
 
     'csrf' => [
         'name' => 'csrf_token',
@@ -51,4 +56,6 @@ $GLOBALS['configs'] = [
         'connect_timeout' => 2,
         'timeout' => 10,
     ],
+
+    'mail' => $local['mail'] ?? [],
 ];

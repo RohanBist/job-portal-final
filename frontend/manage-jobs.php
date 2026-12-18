@@ -25,6 +25,7 @@ foreach ($jobs as $job) {
 }
 $labels = ['Open' => 'Active', 'Draft' => 'Draft', 'Closed' => 'Closed'];
 $e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+$csrf = Session::csrfToken();
 ?>
 <style>
 .mj{padding:28px 20px;color:#334155}
@@ -111,7 +112,11 @@ $e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                                             if ($status === $job->status || ($status === 'Open' && $job->status === 'Draft')) continue; ?>
                                             <button type="button" data-id="<?= $id ?>" data-set="<?= $status ?>"><?= $text ?></button>
                                         <?php endforeach; ?>
-                                        <a class="text-danger" href="main.php?page=delete-job&id=<?= $id ?>" onclick="return confirm('Delete this job?')">Delete</a>
+                                       <form method="post" action="main.php?page=delete-job" onsubmit="return confirm('Delete this job?')">
+    <input type="hidden" name="csrf" value="<?= $e($csrf) ?>">
+    <input type="hidden" name="id" value="<?= $id ?>">
+    <button class="text-danger">Delete</button>
+</form>
                                     </div>
                                 </details>
                             </div>
@@ -180,7 +185,7 @@ $e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         try {
             const res = await fetch('frontend/update-job-status.php', {
                 method: 'POST',
-                body: new URLSearchParams({ id: b.dataset.id, status: b.dataset.set })
+               body: new URLSearchParams({ id: b.dataset.id, status: b.dataset.set, csrf: '<?= $csrf ?>' })
             });
             const data = await res.json();
             if (!data.success) throw new Error(data.error);

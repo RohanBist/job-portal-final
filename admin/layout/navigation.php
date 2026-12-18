@@ -9,11 +9,15 @@ $adNav = [
     ['Jobs',         'fa-briefcase',     'manage_jobs.php',         ['manage_jobs', 'add_job', 'view_job']],
     ['Applications', 'fa-file-lines',    'manage_applications.php', ['manage_applications', 'view_application']],
     ['Interviews',   'fa-calendar-check','manage_interviews.php',   ['manage_interviews', 'add_interview', 'view_interview']],
+    ['Employers',    'fa-user-check',    'manage_employers.php',    ['manage_employers']],
 ];
 $adAi = [
     ['Prediction log',    'fa-robot',      'prediction_log.php', ['prediction_log']],
     ['Usage statistics',  'fa-chart-line', 'ml_stats.php',       ['ml_stats']],
 ];
+$adPendingEmployers = 0;
+$pr = Database::instantiate()->select('users', 'COUNT(*) AS n', "user_type = 'employer' AND COALESCE(employer_status, 'Pending') = 'Pending'");
+if ($pr) { $adPendingEmployers = (int) $pr[0]->n; }
 $adName    = $_SESSION['admin_name'] ?? 'Admin';
 $adInitial = strtoupper(mb_substr($adName, 0, 1));
 $adTitle   = '';
@@ -28,7 +32,8 @@ $adTitle = $adTitle ?: 'Overview';
 
     <nav>
         <?php foreach ($adNav as $item): ?>
-            <a class="ad-link <?= in_array($adCur, $item[3], true) ? 'active' : '' ?>" href="<?= $item[2] ?>"><i class="fas <?= $item[1] ?>"></i><?= $item[0] ?></a>
+            <a class="ad-link <?= in_array($adCur, $item[3], true) ? 'active' : '' ?>" href="<?= $item[2] ?>"><i class="fas <?= $item[1] ?>"></i><?= $item[0] ?>
+        <?php if ($item[2] === 'manage_employers.php' && $adPendingEmployers > 0): ?><span class="badge bg-warning text-dark ms-auto"><?= $adPendingEmployers ?></span><?php endif; ?></a>
         <?php endforeach; ?>
         <div class="ad-label">Classification</div>
         <?php foreach ($adAi as $item): ?>

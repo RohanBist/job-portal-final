@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_guard.php';
 // admin/add_job.php
 
 // Start session only if not already started
@@ -38,6 +39,9 @@ $form_data = [
 
 // Handle form submission
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+    if (!Session::csrfValid($_POST['csrf'] ?? null)) {
+        $errors[] = 'The form has expired. Please refresh and try again.';
+    } else {
     // Sanitize and validate input
     $form_data['title'] = trim($_POST['title'] ?? '');
     $form_data['posted_by'] = trim($_POST['posted_by'] ?? '');
@@ -105,6 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $errors[] = 'Failed to add job. Please try again.';
         }
     }
+    }
 }
 
 // Include header and navigation
@@ -144,6 +149,7 @@ require_once('layout/navigation.php');
             <div class="card dashboard-card border-0 shadow-sm">
                 <div class="card-body">
                     <form method="POST" id="add-job-form">
+                        <input type="hidden" name="csrf" value="<?= htmlspecialchars(Session::csrfToken()) ?>">
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label for="title" class="form-label">Job Title <span class="text-danger">*</span></label>
