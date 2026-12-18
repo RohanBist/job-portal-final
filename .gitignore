@@ -1,20 +1,35 @@
 # ---- Python / ML service ----
 ml_service/venv/
+.venv/
+venv/
 ml_service/__pycache__/
+__pycache__/
 *.pyc
+.ipynb_checkpoints/
 # Training data (large, from Kaggle) - download separately
 ml_service/data/
-# Trained model files - uncomment if they are large (over ~50 MB) and share them another way
+# Trained model files (large) - share another way
 ml_service/models/*.joblib
 
-# ---- Uploaded CVs contain personal data: never commit them ----
+# ---- Secrets and local settings: never commit ----
+configs/config.local.php
+.env
+
+# ---- Uploaded files contain personal data: never commit ----
 uploads/cvs/*
 !uploads/cvs/.gitkeep
+!uploads/cvs/.htaccess
+admin/Upload/Users/*
+!admin/Upload/Users/.gitkeep
 
-# ---- Logs and local files ----
+# ---- Logs, temp and local files ----
+logs/
 *.log
 frontend/debug.log
-.env
+mail-test.php
+backup*.sql
+*_backup.sql
 .vscode/
 .idea/
 Thumbs.db
+.DS_Store
