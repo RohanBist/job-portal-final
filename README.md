@@ -45,9 +45,6 @@ Add project screenshots to `screenshots/` using the filenames below. GitHub will
 
 ![Job Listings](screenshots/job-listings.png)
 
-### Job details
-
-![Job Details](screenshots/job-details.png)
 
 ### Seeker dashboard
 
